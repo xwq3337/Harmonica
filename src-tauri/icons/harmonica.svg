@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>口琴</title>
+  <defs>
+    <linearGradient id="night" x2=".4" y2="1">
+      <stop stop-color="#355883"/><stop offset=".5" stop-color="#172e52"/><stop offset="1" stop-color="#081225"/>
+    </linearGradient>
+    <radialGradient id="bloom" cx=".35" cy=".32" r=".69">
+      <stop stop-color="#3593b3" stop-opacity=".46"/><stop offset="1" stop-color="#061229" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="enamel" x1="0" y1="0" x2=".17" y2="1">
+      <stop stop-color="#c0ffef"/><stop offset=".32" stop-color="#85f5db"/>
+      <stop offset=".76" stop-color="#36cbbd"/><stop offset="1" stop-color="#169ca7"/>
+    </linearGradient>
+    <linearGradient id="glint" x1="0" y1=".5" x2="1" y2=".5">
+      <stop stop-color="#c9faff"/><stop offset=".09" stop-color="#6896b0"/>
+      <stop offset=".21" stop-color="#f4ffff"/><stop offset=".51" stop-color="#99bed7"/>
+      <stop offset=".88" stop-color="#f1ffff"/><stop offset="1" stop-color="#7197b8"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="0" y2="1">
+      <stop stop-color="#e8ffff"/><stop offset=".28" stop-color="#acc8de"/>
+      <stop offset=".85" stop-color="#4c7296"/><stop offset="1" stop-color="#90aec8"/>
+    </linearGradient>
+    <linearGradient id="hole" x2="0" y2="1">
+      <stop stop-color="#030b1a"/><stop offset="1" stop-color="#142d49"/>
+    </linearGradient>
+    <rect id="tile" width="824" height="824" x="100" y="100" rx="188"/>
+    <g id="port">
+      <rect width="57" height="77" y="5" rx="10" fill="#bcfaf4"/>
+      <rect width="57" height="77" rx="10" fill="url(#hole)"/>
+      <path d="M3 58Q28 47 54 58V67Q54 74 47 74H10Q3 74 3 67Z" fill="#305572"/>
+    </g>
+    <g id="screw">
+      <ellipse rx="15" ry="10" fill="#0d6379"/>
+      <ellipse cy="-3" rx="14" ry="9" fill="url(#glint)"/>
+      <path d="M-6 -1L6 -6" stroke="#436d86" stroke-width="4" stroke-linecap="round"/>
+    </g>
+  </defs>
+  <use xlink:href="#tile" fill="url(#night)" stroke="#537ba1" stroke-width="4"/>
+  <use xlink:href="#tile" fill="url(#bloom)"/>
+  <g transform="translate(512 512) rotate(-25)">
+    <rect x="-331" y="-72" width="662" height="264" rx="57" fill="#020c22" opacity=".4"/>
+    <path d="M-342 24H346V112Q346 143 315 147L-291 161Q-310 161-327 138L-374 56Z" fill="url(#edge)"/>
+    <rect x="-299" y="85" width="645" height="49" rx="21" fill="#116480"/>
+    <rect x="-301" y="98" width="649" height="30" rx="15" fill="url(#glint)"/>
+    <path d="M-372 -15L-332 -124Q-325-150-295-150H287Q309-150 318-129L375-12V57L346 112H-298L-374 56Z" fill="#133754"/>
+    <path d="M-374 -15V42Q-374 58-359 70L-297 113V-3Z" fill="url(#edge)"/>
+    <path d="M-374 -19L-330 -129Q-323-151-292-151H278Q303-151 319-129L372-34Q392 0 351 0H-282L-309 24L-374 3Z" fill="url(#glint)"/>
+    <path d="M-369 -33L-324 -127Q-316-145-293-145H273Q299-145 309-128L350-53Q362-29 332-29H-279Q-306-29-316-10L-330 12L-359 0Q-378-6-369-33Z" fill="url(#enamel)" stroke="#affff1" stroke-width="5"/>
+    <path d="M-303 -123H276" stroke="#edfffe" stroke-opacity=".7" stroke-width="6" stroke-linecap="round"/>
+    <use xlink:href="#screw" x="-293" y="-82"/>
+    <use xlink:href="#screw" x="284" y="-82"/>
+    <rect x="-311" y="-18" width="688" height="135" rx="26" fill="url(#glint)"/>
+    <rect x="-306" y="-12" width="678" height="122" rx="21" fill="#43819b"/>
+    <rect x="-306" y="-8" width="678" height="108" rx="18" fill="url(#edge)"/>
+    <g transform="translate(-279 6)">
+      <use xlink:href="#port" x="0"/>
+      <use xlink:href="#port" x="81"/>
+      <use xlink:href="#port" x="162"/>
+      <use xlink:href="#port" x="243"/>
+      <use xlink:href="#port" x="324"/>
+      <use xlink:href="#port" x="405"/>
+      <use xlink:href="#port" x="486"/>
+      <use xlink:href="#port" x="567"/>
+    </g>
+  </g>
+</svg>
