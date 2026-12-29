@@ -1,11 +1,12 @@
 import { Recorder } from "./Recorder.jsx";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { AudioLines, Check, ChevronsUpDown, CircleDot, Hash, Minus, Music2, Play, Plus, Square, X } from "lucide-react";
+import { AudioLines, Download, Check, ChevronsUpDown, CircleDot, Hash, Minus, Music2, Play, Plus, Square, X } from "lucide-react";
 import { displayedOctave, KEY_LABELS, NUMERALS } from "./scores.js";
 import { demoIndicators, MOUSE } from "./tuning.js";
 import { useInstrument } from "./useInstrument.js";
 import { beatLabel, scoreDisplay } from "./scoreDisplay.js";
+import { scoreSvg } from "./scoreSvg.js";
 import "./style.css";
 
 const nativeWindow = window.__TAURI__?.window.getCurrentWindow();
@@ -62,9 +63,9 @@ const ScoreNote = React.memo(function ScoreNote({ lyricActive, event, separated,
       )}
       <span className="score-pitch" aria-hidden="true"
         data-double={octave === 2} data-accidental={symbol} data-octave={octave > 0 ? "high" : octave < 0 ? "low" : undefined}>
-        {key === null ? "0" : NUMERALS[key]}
+        {event.spoken ? "×" : key === null ? "0" : NUMERALS[key]}
       </span>
-      <span className="sr-only">{key === null ? "休止" : register + alteration + NUMERALS[key]}，{beats === 1/3 ? "三分之一" : beats} 拍</span>
+      <span className="sr-only">{event.spoken ? "念白" : key === null ? "休止" : register + alteration + NUMERALS[key]}，{beats === 1/3 ? "三分之一" : beats} 拍</span>
       <span className="note-lyric" data-active={lyricActive}>
         {event.extend ? <span className="sr-only">换音续唱{event.lyric}</span> : event.lyric}
       </span>
@@ -158,6 +159,41 @@ function Picker({ id, label, items, selected, onSelect, columns = 1, prefix, dis
   );
 }
 
+function ExportScore({ song }) {
+  const [status, setStatus] = useState("");
+  useEffect(() => {
+    if (!status) return;
+    const timer = setTimeout(() => setStatus(""), 4000);
+    return () => clearTimeout(timer);
+  }, [status]);
+  async function save() {
+    try {
+      const svg = scoreSvg(song);
+      if (window.__TAURI__) {
+        const file = await window.__TAURI__.core.invoke("save_score", { title: song.title, svg });
+        setStatus("已保存到下载文件夹 · " + file);
+      } else {
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+        link.download = song.title + ".svg";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+        setStatus("已请求下载简谱图");
+      }
+    } catch (error) {
+      setStatus("导出失败 · " + String(error));
+    }
+  }
+  return (
+    <div className="score-export">
+      <button className="action" type="button" title="导出简谱图（SVG）" aria-label="导出简谱图" onClick={save}>
+        <Download aria-hidden="true" />
+      </button>
+      {status && <span role="status">{status}</span>}
+    </div>
+  );
+}
+
 function ScorePanel({ player, startDemo, startPractice, windowError }) {
   const { activity, song, songIndex, selectSong, stop } = player;
   const { mode, position, mistakes, message, tone } = activity;
@@ -238,6 +274,7 @@ function ScorePanel({ player, startDemo, startPractice, windowError }) {
             {currentNote?.bpm ?? song.bpm} 拍/分
           </span>
           <Picker id="song" label="选择曲目" items={player.songs} selected={songIndex} onSelect={selectSong} />
+          <ExportScore key={songIndex} song={song} />
         </div>
       </div>
       <div className="score-strip" role="region" aria-label="简谱" tabIndex={0} ref={strip}>

@@ -58,6 +58,42 @@ fn stop_sequence(audio: tauri::State<'_, Audio>) -> Result<(), String> {
     audio.play(Timeline::default())
 }
 
+#[tauri::command]
+fn save_score(app: tauri::AppHandle, title: String, svg: String) -> Result<String, String> {
+    use std::io::{ErrorKind, Write};
+    use tauri::Manager;
+
+    let folder = app.path().download_dir().map_err(|e| e.to_string())?;
+    let name: String = title
+        .chars()
+        .filter(|c| c.is_alphanumeric() || matches!(*c, ' ' | '-' | '_'))
+        .take(60)
+        .collect();
+    let name = if name.trim().is_empty() {
+        "口琴简谱"
+    } else {
+        name.trim()
+    };
+    for i in 0..1000 {
+        let file = if i == 0 {
+            format!("{name}.svg")
+        } else {
+            format!("{name} ({i}).svg")
+        };
+        match std::fs::File::create_new(folder.join(&file)) {
+            Ok(mut output) => {
+                output
+                    .write_all(svg.as_bytes())
+                    .map_err(|e| e.to_string())?;
+                return Ok(file);
+            }
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    Err("同名文件过多".into())
+}
+
 fn main() {
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
@@ -87,6 +123,7 @@ fn main() {
             set_tuning,
             play_sequence,
             stop_sequence,
+            save_score,
         ])
         .run(tauri::generate_context!())
         .expect("口琴启动失败");

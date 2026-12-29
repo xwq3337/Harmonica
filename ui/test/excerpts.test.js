@@ -26,12 +26,19 @@ const expected = {
   春节序曲: [70, -5, "3235616313765356565", 72],
   遗憾: [65, 4, "035556555532112304443555321", 176],
   圣诞快乐圣劳伦斯先生: [72, -10, "32363232363232353232353221252121", 416],
+  爱的就是你: [110, -7, "005561116766555523", 445],
+  眼泪成诗: [70, 0, "002353600235355235", 156],
+  诀别书: [96, -7, "632300000521200000", 432],
+  "Susan 说": [96, -3, "52166523612321", 256],
+  爱我还是他: [68, -1, "54331754356507", 264],
+  你不知道的事: [72, 1, "35153515461646", 388],
+  心中的日月: [76, 3, "00532053205322", 192],
 };
 
 const find = title => SCORES.find(song => song.title === title);
 const lyrics = title => find(title).notes.filter(n => !n.extend).map(n => n.lyric).join("");
 
-test("二十张简谱均已载入，保留分段顺序、反复和结束句", () => {
+test("全部简谱均已载入，保留分段顺序、反复和结束句", () => {
   assert.deepEqual(SCORES.map(s => s.title), Object.keys(expected));
   assert.ok(lyrics("发如雪").endsWith("红尘"));
   assert.equal(find("发如雪").excerpt, true);
@@ -51,6 +58,34 @@ test("二十张简谱均已载入，保留分段顺序、反复和结束句", ()
   assert.equal(lyrics("落叶归根").split("举头望无尽灰云").length - 1, 2);
   assert.equal(find("月亮代表我的心").assumed, true);
   assert.equal(find("爱错").assumed, true);
+});
+
+test("爱的就是你展开反复、D.S. 和三个结尾", () => {
+  const song = find("爱的就是你");
+  const text = lyrics(song.title);
+  assert.equal(text.match(/失去才会懂/g).length, 2);
+  assert.equal(text.match(/紧紧拥入怀里/g).length, 3);
+  assert.ok(text.endsWith("真的爱的就是你"));
+  assert.equal(song.notes.filter(n => n.accidental === -1).length, 2);
+  const lengths = [];
+  for (const n of song.notes) {
+    if (n.startsBar) lengths.push(0);
+    lengths[lengths.length - 1] += n.beats;
+  }
+  assert.deepEqual(lengths.filter(n => n !== 4), [2, 3]);
+});
+
+test("两份钢琴谱按页连接，保留三连音、连音线和高音尾声", () => {
+  const tears = find("眼泪成诗").notes;
+  assert.equal(tears.filter(n => n.startsBar).length, 39);
+  assert.equal(tears.filter(n => n.beats === 1/3).length, 12);
+  assert.equal(tears.filter(n => n.startsBar)[3].tied, true);
+  const farewell = find("诀别书").notes;
+  const bars = farewell.filter(n => n.startsBar);
+  assert.equal(bars.length, 108);
+  assert.deepEqual(bars.slice(-4).map(displayedOctave), [1, 2, 2, 2]);
+  assert.equal(bars.at(-1).key, 4);
+  assert.ok(farewell.some(n => n.accidental === 1));
 });
 
 test("遗憾按 A b A b b c 演奏，保留三连音、一字多音与尾句变化", () => {

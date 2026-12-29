@@ -1,0 +1,129 @@
+// 钢琴右手单声部改编。八度叠奏优先取较低声部，保留独立的高音尾声。
+const motif = `
+6CB C 0 0
+5BA B 0 0
+5BA B 0 0
+EA7 A 0 0
+`;
+const run = `
+_532 32 36 32
+3232 32 _52 _7_5
+`;
+const variation = `
+_5132 3_621 3161 312_6
+3232 32 _52 _7_5
+`;
+const flourish = "2323 2_7_3 1 _7";
+const highRun = `
+5CB CB CF CB
+CBCB CB 5 0
+`;
+const answer = "BCBC B7 A 7";
+
+export default {
+  title: "诀别书", key: "F", tonic: -7, bpm: 96,
+  music: `
+6 CB C 0
+0 0 0 0
+5 BA B 0
+0 0 0 0
+5 BA B 0
+0 0 0 0
+E A7 A 0
+0 0 0 04:31
+
+6 CB C B
+C6:31 F C BA:31
+CB CB C B
+5 2 0 0
+5 BA B A
+B E E B
+BC BC B 76:31
+A 0 0 0B:31
+F CB C B
+C F C B
+CB CB C BCBB
+E B 7 5
+
+5 BA B A
+B E E NJ:31
+MN MN M LJ:31
+M 0 0 0
+${motif}
+6CB C 0 0
+FBA B 0 0
+GBA B 0 0
+HG F 0 0
+${run}
+_521 21 25 52
+${flourish}
+${run}
+521 21 25 57
+6767 651 6 _7
+
+${highRun}
+5BA BA BE EB
+${answer}
+${highRun}
+5BA BA BE EG
+FGFG FE F FG
+A HAHH HAH:112 C
+C 0IB IIIB I7:31
+G 0EF EFFE EHC
+B 0A 0 0
+D4D DDD4 D3:13 04:13
+#5 0D 0 C
+B 0A 0 B
+656 5666 667D FG
+A HAHH HAH:112 CGJ
+C 0IB IIIB IDH
+D 0C 0 0DF
+B 0A 0 0I:31
+
+JB 0F 6366 636#E
+H7 0C 3C3C CC3:112
+G77 7G6:112 6FFF FFF:112
+FCA6 0 0 0
+${motif}
+6CB C0A:121 D 0
+FBA B0E:121 G 0
+GBA B0C:121 E 0
+HG F CC C
+${variation}
+_5_721 2_51_7 2_75_7 5_72_7
+${flourish}
+${variation}
+_5_721 2_51_7 2_753 5373
+6767 651 6 _7
+
+55CB CCBB CCFF CCBB
+CBCB CB 5 0
+55BA BBAA BBEE EEBB
+${answer}
+55CB CCBB CCFF CCBB
+CBCB CB 5B 75
+55BA BBAA BBEE EEGG
+FGFG FE MFA4 _6_7
+13 _61 3_6 13
+12 _71 2_7 32
+12 _63 2_6 332
+_6_6 _6_6 _6_6 _5_56
+CB 6C B6 CB
+CB 6C B6 CB
+CB 6C B6 CBB
+F76 7GGF G 0
+6FF FCC CAA AC
+CBB B#A B 0
+5EE EBB B77 7B
+BAA A7 A 06A
+
+ED AE 0D 0#5:31
+D 0#5 0 715
+7 0 0 0
+6-- 0C:31
+F JI J I
+J M J I
+JI JI J I
+L 0 0 0
+`,
+};

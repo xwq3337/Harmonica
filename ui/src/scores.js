@@ -18,6 +18,13 @@ import lifetime from "./sheets/lifetime.js";
 import springFestival from "./sheets/springFestival.js";
 import regret from "./sheets/regret.js";
 import lawrence from "./sheets/lawrence.js";
+import love from "./sheets/love.js";
+import tears from "./sheets/tears.js";
+import farewell from "./sheets/farewell.js";
+import susan from "./sheets/susan.js";
+import choice from "./sheets/choice.js";
+import unknown from "./sheets/unknown.js";
+import sunMoon from "./sheets/sunMoon.js";
 
 export const KEY_CODES = ["KeyZ", "KeyX", "KeyC", "KeyV", "KeyB", "KeyN", "KeyM", "Comma"];
 export const KEY_LABELS = ["Z", "X", "C", "V", "B", "N", "M", ","];
@@ -32,7 +39,7 @@ export function score(title, bpm, lyrics, bars) {
   let cursor = 0;
   let previous = null;
   for (const note of notes) {
-    const hasLyric = lyrics !== null && note.key !== null && !note.lyricless;
+    const hasLyric = lyrics !== null && (note.key !== null || note.spoken) && !note.lyricless;
     if (note.extend && (!previous || !hasLyric)) {
       throw new Error(title + "的延音必须紧接有歌词的音符");
     }
@@ -60,7 +67,7 @@ export function displayedOctave({ key, octave }) {
 }
 
 
-// A–G are the upper octave's 1–7, H–J are double-high 1–3, _ lowers a digit.
+// A–G are the upper octave's 1–7, H–N are double-high 1–7, _ lowers a digit.
 // Each group is one beat, subdivided as 4, 2+2, 2+1+1 or 1+1+1+1
 // sixteenths. :31 is dotted, :t is a triplet, h is a 32nd, q a dotted 16th.
 // - adds a beat, . adds half.
@@ -71,7 +78,7 @@ export function displayedOctave({ key, octave }) {
 function group(text, lyricless, tonic) {
   const [symbols, rhythm] = text.split(":");
   const pitches = symbols.replace(/[-.]+$/, "");
-  const tokens = pitches.match(/~?(?:\((?:[#b]?_?[1-7A-J])+\))?[#b]?_?[0-7A-J]/g);
+  const tokens = pitches.match(/~?(?:\((?:[#b]?_?[1-7A-N])+\))?[#b]?_?[0-7A-NX]/g);
   if (!tokens || tokens.join("") !== pitches) throw new Error("无效简谱 " + text);
   const units = rhythm === "t" ? [4/3, 4/3, 4/3] :
     Array.from(rhythm ?? ["", "4", "22", "211", "1111"][tokens.length] ?? "",
@@ -79,7 +86,8 @@ function group(text, lyricless, tonic) {
   if (units.length !== tokens.length || units.some(n => !(n > 0))) throw new Error("时值错误 " + text);
   function event(token, beats, continuation) {
     const symbol = token.at(-1);
-    const high = "ABCDEFGHIJ".indexOf(symbol);
+    if (symbol === "X") return { key: null, octave: 0, accidental: 0, beats, tonic, lyricless, spoken: true };
+    const high = "ABCDEFGHIJKLMN".indexOf(symbol);
     const degree = high < 0 ? Number(symbol) : high % 7 + 1;
     const key = degree === 0 ? null : high >= 0 && degree === 1 ? 7 : degree - 1;
     const octave = token.includes("_") ? -1 : Math.max(0, Math.ceil(high / 7));
@@ -98,11 +106,11 @@ function group(text, lyricless, tonic) {
     if (close < 0) return event(token, beats, continuation);
     const main = token.slice(close + 1);
     if (main === "0") throw new Error("休止符不能带倚音 " + text);
-    const grace = token.slice(0, close).match(/[#b]?_?[1-7A-J]/g);
+    const grace = token.slice(0, close).match(/[#b]?_?[1-7A-N]/g);
     const duration = Math.min(1 / 8, beats / (2 * grace.length));
     return [
-      ...grace.map((pitch, j) => event(pitch, duration, continuation || j > 0)),
-      event(main, beats - duration * grace.length, true),
+      ...grace.map((pitch, j) => ({ ...event(pitch, duration, continuation || j > 0), grace: true })),
+      { ...event(main, beats - duration * grace.length, true), writtenBeats: beats },
     ];
   });
 }
@@ -133,7 +141,7 @@ export function readSheet({ title, bpm, tonic, key, meter = 4, music, assumed = 
         ? group(token.slice(1), true, shift)
         : group(token, lyrics === undefined, shift));
     const length = events.reduce((sum, n) => sum + n.beats, 0);
-    const syllables = events.filter(n => n.key !== null && !n.extend && !n.lyricless).length;
+    const syllables = events.filter(n => (n.key !== null || n.spoken) && !n.extend && !n.lyricless).length;
     const lineWords = lyrics?.match(/[A-Za-z]+|\S/gu) ?? [];
     if ((!partial && Math.abs(length - barBeats) > 1e-8) || syllables !== lineWords.length) {
       throw new Error(title + " 第" + (bars.length + 1) + "小节 " + line + "（" + length + "拍，" + syllables + "字）");
@@ -158,5 +166,6 @@ export function readSheet({ title, bpm, tonic, key, meter = 4, music, assumed = 
 export const SCORES = [
   snow, meet, orchid, legend, sea, inn, sad, anthem, later,
   march, moon, wrong, world, night, leaves, lalaland,
-  lifetime, springFestival, regret, lawrence,
+  lifetime, springFestival, regret, lawrence, love, tears, farewell,
+  susan, choice, unknown, sunMoon,
 ].map(readSheet);

@@ -98,10 +98,10 @@ test("内置曲目逐字对齐，续音沿用前一个字，休止处留空", ()
   for (const song of SCORES) {
     let cursor = -1;
     for (const note of song.notes) {
-      const hasLyric = note.key !== null && !note.lyricless;
+      const hasLyric = (note.key !== null || note.spoken) && !note.lyricless;
       if (hasLyric && !note.extend) cursor++;
       assert.equal(note.lyricIndex, hasLyric ? cursor : null);
-      if (hasLyric) assert.match(note.lyric, /^(?:\p{Script=Han}|YE|WO|HO|oh)$/u);
+      if (hasLyric) assert.match(note.lyric, /^(?:\p{Script=Han}|YE|WO|HO|oh|Oh|Su|san|Yeah|Sam)$/u);
       else assert.equal(note.lyric, "");
     }
   }
