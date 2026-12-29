@@ -1,41 +1,69 @@
-// Schedule against one clock so timer jitter does not accumulate across bars.
+const durationMs = (note, song) => note.beats * 60_000 / (note.bpm ?? song.bpm);
+
+// Send the complete performance once. WebView timers may be throttled when hidden.
+export function scoreEvents(song) {
+  const events = [];
+  let at = 0;
+  let active = null;
+  function lift() {
+    if (active !== null) events.push({ at, name: "release_note", payload: { key: active } });
+    active = null;
+  }
+  for (const note of song.notes) {
+    if (note.key === null) lift();
+    else if (!note.tied || active === null) {
+      const { key, accidental = 0, octave = 0, tonic = song.tonic ?? 0 } = note;
+      // A new attack replaces the previous voice, just like a second keypress.
+      events.push({ at, name: "start_note", payload: { key, accidental, octave, tonic } });
+      active = key;
+    }
+    at += durationMs(note, song);
+  }
+  lift();
+  return events;
+}
+
+// Follow the same boundaries for the keyboard and score. Late frames skip
+// straight to the current note without sending any sound commands.
 export function playScore(song, { press, release, highlight, finish }, clock = globalThis) {
-  const beatMs = 60_000 / song.bpm;
+  const origin = clock.performance.now();
   let index = 0;
-  let start = clock.performance.now();
+  let elapsed = 0;
   let timer;
   let pressed = false;
 
-  function lift() {
-    if (pressed) release("demo");
+  function lift(replacing = false) {
+    if (pressed) release("demo", replacing);
     pressed = false;
   }
 
   function next() {
     const now = clock.performance.now();
-    while (index < song.notes.length && start + song.notes[index].beats * beatMs <= now) {
-      start += song.notes[index++].beats * beatMs;
-    }
-    const note = song.notes[index];
-    if (!note) {
-      finish();
+    let skipped = false;
+    while (index < song.notes.length) {
+      const note = song.notes[index];
+      const start = origin + elapsed;
+      elapsed += durationMs(note, song);
+      const end = origin + elapsed;
+      const position = index++;
+      if (end <= now) {
+        skipped = true;
+        continue;
+      }
+
+      if (!note.tied || skipped || !pressed) {
+        lift(note.key !== null);
+        if (note.key !== null) {
+          press(note.key, "demo", note);
+          pressed = true;
+        }
+      }
+      highlight(position, { start, duration: end - start });
+      timer = clock.setTimeout(next, Math.max(0, Math.ceil(end - clock.performance.now())));
       return;
     }
-
-    const duration = note.beats * beatMs;
-    const liftAt = start + duration * 0.86;
-    start += duration;
-    highlight(index++, { start: start - duration, duration });
-    if (note.key !== null && liftAt > now) {
-      press(note.key, "demo", note);
-      pressed = true;
-      timer = clock.setTimeout(() => {
-        lift();
-        timer = clock.setTimeout(next, Math.max(0, start - clock.performance.now()));
-      }, Math.max(0, liftAt - clock.performance.now()));
-    } else {
-      timer = clock.setTimeout(next, Math.max(0, start - clock.performance.now()));
-    }
+    lift();
+    finish();
   }
 
   next();

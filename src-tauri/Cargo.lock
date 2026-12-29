@@ -1259,6 +1259,8 @@ version = "0.1.0"
 dependencies = [
  "cpal",
  "crossbeam-queue",
+ "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
 ]

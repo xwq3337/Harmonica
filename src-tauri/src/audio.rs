@@ -5,13 +5,21 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
 use crossbeam_queue::ArrayQueue;
 
+use crate::playback::Timeline;
 use crate::synth::{Command, Synth};
+
+enum Request {
+    Input(Command),
+    Play(Timeline),
+}
+
+type Requests = Arc<ArrayQueue<Request>>;
 
 type Status = Arc<Mutex<Result<(), String>>>;
 type Shutdown = Arc<(Mutex<bool>, Condvar)>;
 
 pub struct Audio {
-    commands: Arc<ArrayQueue<Command>>,
+    commands: Requests,
     status: Status,
     shutdown: Shutdown,
     worker: Option<JoinHandle<()>>,
@@ -52,6 +60,14 @@ impl Audio {
     }
 
     pub fn send(&self, command: Command) -> Result<(), String> {
+        self.enqueue(Request::Input(command))
+    }
+
+    pub fn play(&self, timeline: Timeline) -> Result<(), String> {
+        self.enqueue(Request::Play(timeline))
+    }
+
+    fn enqueue(&self, command: Request) -> Result<(), String> {
         self.commands
             .push(command)
             .map_err(|_| "音频指令过多，请稍后再试".into())
@@ -69,7 +85,7 @@ impl Drop for Audio {
     }
 }
 
-fn run(commands: Arc<ArrayQueue<Command>>, status: Status, shutdown: Shutdown) {
+fn run(commands: Requests, status: Status, shutdown: Shutdown) {
     let (device, format, config) = match output_config() {
         Ok(output) => output,
         Err(error) => {
@@ -129,10 +145,12 @@ fn output_config() -> Result<(cpal::Device, SampleFormat, StreamConfig), String>
 fn build_stream<T: SizedSample + FromSample<f32>>(
     device: &cpal::Device,
     config: &StreamConfig,
-    commands: Arc<ArrayQueue<Command>>,
+    commands: Requests,
     status: Status,
 ) -> Result<Stream, cpal::BuildStreamError> {
     let mut synth = Synth::new(config.sample_rate.0);
+    let mut timeline = Timeline::default();
+    let frames_per_ms = f64::from(config.sample_rate.0) / 1000.0;
     let channels = usize::from(config.channels);
 
     device.build_output_stream(
@@ -143,9 +161,16 @@ fn build_stream<T: SizedSample + FromSample<f32>>(
                 let Some(command) = commands.pop() else {
                     break;
                 };
-                synth.apply(command);
+                match command {
+                    Request::Input(input) => synth.apply(input),
+                    Request::Play(next) => {
+                        synth.apply(Command::ReleaseManual);
+                        timeline = next;
+                    }
+                }
             }
             for frame in output.chunks_mut(channels) {
+                timeline.tick(frames_per_ms, |command| synth.apply(command));
                 frame.fill(T::from_sample(synth.next_sample()));
             }
         },

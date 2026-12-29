@@ -1,46 +1,271 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SCORES, displayedOctave, NUMERALS } from "../src/scores.js";
+import { SCORES, displayedOctave, NUMERALS, readSheet } from "../src/scores.js";
+import { playScore } from "../src/demo.js";
+import { createKeys } from "../src/keys.js";
 
-// Independent check against the number rows, including upper and double-upper 1.
-const numbers = {
-  红尘客栈: ["56356312", "3215235251", "1235632", "212353", "2232161", "2362312", "3215235233", "161232", "161235321"],
-  我不难过: ["15212171577", "5656566344444654", "44654123555231", "236112361123612121"],
-  后来: ["321112343", "4212", "771", "667112377", "17665434571", "43444321721"],
-  发如雪: ["523323565", "523323565", "1236535", "1236535", "56165353", "56165353", "1231632", "16321161221"],
-  遇见: ["5352321", "176717123", "5352321", "176717121"],
-  兰亭序: ["5612", "3563", "121321", "221321", "1235", "6132", "321653", "165321"],
-  传奇: ["1115154321", "135656565353", "1115154321", "135656565355"],
-  花海: ["12355", "12355", "32123", "32121", "12371", "12351", "176565", "117671"],
+// Tempo, first tonic (relative to C4), opening digits including rests, total beats.
+const expected = {
+  发如雪: [58, -12, "233323553", 72],
+  遇见: [72, -5, "00053352232", 211],
+  兰亭序: [72, -10, "00056121232", 296],
+  传奇: [72, 4, "532356623432", 272],
+  花海: [75, -3, "0012355532123", 304],
+  红尘客栈: [72, -12, "353653221100", 288],
+  我不难过: [64, 3, "3517655353241", 242],
+  歌唱祖国: [108, 5, "5555555554321", 350.5],
+  后来: [96, 0, "3211011234", 229],
+  中国人民解放军进行曲: [120, 0, "11111111355616501", 120],
+  月亮代表我的心: [72, 1, "5532136642177005135173505", 264],
+  爱错: [76, 0, "6313451512315521750111765", 281],
+  这世界那么多人: [72, -2, "00051123516532165", 300],
+  想你的夜: [68, -8, "05301201223032110", 257],
+  落叶归根: [72, -4, "35436713335436713", 302],
+  Lalaland: [130, 0, "666771777112333553111331", 44],
+  生生世世爱: [180, 4, "031766765667656777317", 530],
+  春节序曲: [70, -5, "3235616313765356565", 72],
+  遗憾: [65, 4, "035556555532112304443555321", 176],
+  圣诞快乐圣劳伦斯先生: [72, -10, "32363232363232353232353221252121", 416],
 };
 
-for (const [title, expected] of Object.entries(numbers)) {
-  test(title + "：逐句核对简谱和键位", () => {
-    const song = SCORES.find((item) => item.title === title);
-    const phrases = [];
-    for (const event of song.notes) {
-      if (event.startsBar) phrases.push("");
-      phrases[phrases.length - 1] += NUMERALS[event.key];
-      assert.ok(event.octave === 0 || event.octave === 1);
+const find = title => SCORES.find(song => song.title === title);
+const lyrics = title => find(title).notes.filter(n => !n.extend).map(n => n.lyric).join("");
+
+test("二十张简谱均已载入，保留分段顺序、反复和结束句", () => {
+  assert.deepEqual(SCORES.map(s => s.title), Object.keys(expected));
+  assert.ok(lyrics("发如雪").endsWith("红尘"));
+  assert.equal(find("发如雪").excerpt, true);
+  assert.ok(lyrics("红尘客栈").match(/^天涯.*剑出鞘.*檐下.*剑出鞘.*多娇/));
+  assert.equal(lyrics("遇见").split("阴天").length - 1, 2);
+  assert.ok(lyrics("歌唱祖国").match(/越过高山.*我们勤劳.*东方太阳/));
+  assert.ok(lyrics("后来").endsWith("那个女孩"));
+  assert.ok(lyrics("花海").endsWith("爱已不存在"));
+  assert.ok(lyrics("兰亭序").endsWith("提醒你爱谁"));
+  assert.ok(lyrics("我不难过").endsWith("最后的宽容"));
+  assert.deepEqual([...new Set(find("传奇").notes.map(n => n.tonic))], [4, 8]);
+  assert.ok(lyrics("中国人民解放军进行曲").endsWith("向全国的解放"));
+  assert.match(lyrics("月亮代表我的心"), /情也真.*情不移.*一个吻.*看一看月亮代表我的心$/);
+  assert.match(lyrics("爱错"), /北风.*翻开回忆.*在这少了你的世界.*从来没想过.*从来没想过/);
+  assert.match(lyrics("这世界那么多人"), /晚风中闪过.*笑声中浮过.*出神$/);
+  assert.equal(lyrics("想你的夜").split("回到原点").length - 1, 3);
+  assert.equal(lyrics("落叶归根").split("举头望无尽灰云").length - 1, 2);
+  assert.equal(find("月亮代表我的心").assumed, true);
+  assert.equal(find("爱错").assumed, true);
+});
+
+test("遗憾按 A b A b b c 演奏，保留三连音、一字多音与尾句变化", () => {
+  const song = find("遗憾");
+  assert.equal(song.meter, 2);
+  assert.equal(song.notation, "1=E");
+  assert.equal(song.notes.filter(n => n.startsBar).length, 88);
+  assert.equal(song.notes.filter(n => n.beats === 1/3).length, 27);
+  assert.deepEqual(song.notes.slice(0, 5).map(n => n.beats), [0.5, 0.25, 0.25, 0.75, 0.25]);
+  const text = lyrics(song.title);
+  assert.match(text, /^别再说.*与其让你在我怀中.*别再说.*与其让你在我怀中.*与其让你在我怀中/);
+  assert.ok(text.endsWith("莫非要你尝尽了苦悲才懂真情可贵才懂真情可贵"));
+});
+
+test("圣诞快乐圣劳伦斯先生保留跨小节延音、临时升号、还原音和倍高音", () => {
+  const song = find("圣诞快乐圣劳伦斯先生");
+  assert.equal(song.meter, 4);
+  assert.equal(song.notation, "1=D");
+  const bars = [];
+  for (const n of song.notes) {
+    if (n.startsBar) bars.push([]);
+    bars.at(-1).push(n);
+  }
+  assert.equal(bars.length, 104);
+  assert.equal(bars[25][0].tied, true);
+  assert.deepEqual(bars[55].slice(-4).map(n => [n.accidental, n.tied]),
+    [[1, false], [1, true], [1, true], [0, false]]);
+  assert.deepEqual(bars[96].map(displayedOctave), [2, 2]);
+  assert.deepEqual(bars.at(-1).map(n => n.beats), [1, 0.5, 0.5, 2]);
+});
+
+test("生生世世爱保留弱起、两个前奏结尾、第二段变奏和返记号", () => {
+  const song = find("生生世世爱");
+  assert.equal(song.assumed, true);
+  assert.equal(song.notation, "1=E");
+  const bars = [];
+  for (const n of song.notes) {
+    if (n.startsBar) bars.push([]);
+    bars.at(-1).push(n);
+  }
+  assert.deepEqual(bars[0].map(n => n.beats), [0.5, 0.5, 0.5, 0.5]);
+  assert.deepEqual(bars.slice(1, 8), bars.slice(9, 16));
+  assert.equal(bars[17][0].tied, true);
+  assert.equal(bars[17][0].beats, 4);
+  assert.match(lyrics(song.title), /爱还没来.*爱恨纠缠.*爱还没来.*为情所困.*星光代替.*为情所困.*感动留住$/);
+  assert.equal(song.notes.at(-1).beats, 4);
+});
+
+test("春节序曲按上声部演奏，低八度再现，尾奏琶音延至第十八小节", () => {
+  const { notes, notation } = find("春节序曲");
+  assert.equal(notation, "1=G");
+  const bars = [];
+  for (const n of notes) {
+    if (n.startsBar) bars.push([]);
+    bars.at(-1).push(n);
+  }
+  assert.equal(bars.length, 18);
+  assert.deepEqual(bars[0].map(n => n.beats), [0.5, 1, 0.5, 1.5, 0.5]);
+  assert.ok(bars[8].every(n => displayedOctave(n) === -1));
+  assert.deepEqual(bars[16].slice(-3).map(n => n.beats), [0.125, 0.125, 1.75]);
+  assert.equal(bars[17][0].tied, true);
+  assert.deepEqual(bars[17].map(n => n.key), [4, null, null, null]);
+});
+
+test("Lalaland 第一页保留高声部的附点、连音和十六分休止", () => {
+  const song = find("Lalaland");
+  assert.equal(song.meter, 4);
+  assert.equal(song.excerpt, true);
+  const bars = [];
+  for (const n of song.notes) {
+    if (n.startsBar) bars.push([]);
+    bars.at(-1).push(n);
+  }
+  assert.equal(bars.length, 11);
+  assert.deepEqual(bars.slice(0, 4), bars.slice(4, 8));
+  for (const bar of bars.slice(0, 8)) {
+    assert.deepEqual(bar.map(n => n.beats), [1, 1, 0.75, 0.25, 0.5, 0.5]);
+    assert.deepEqual(bar.map(n => n.tied), [false, false, false, false, true, false]);
+  }
+  assert.ok(bars[2].every(n => displayedOctave(n) === 1));
+  for (const bar of bars.slice(8)) {
+    assert.deepEqual(bar.map(n => n.beats), [0.5, 0.5, 0.5, 0.25, 0.25, 0.25, 0.25, 0.5, 0.5, 0.5]);
+    assert.equal(bar[5].key, null);
+  }
+  assert.equal(displayedOctave(song.notes.at(-1)), -1);
+});
+
+test("月亮代表我的心保留前奏、半拍休止、间奏、两个结尾和跨小节尾音", () => {
+  const moon = find("月亮代表我的心").notes;
+  const bars = [];
+  for (const note of moon) {
+    if (note.startsBar) bars.push([]);
+    bars.at(-1).push(note);
+  }
+  assert.equal(bars.length, 66);
+  assert.ok(bars.every(bar => bar.reduce((sum, n) => sum + n.beats, 0) === 4));
+  assert.equal(moon.findIndex(n => n.lyric), 15);
+  assert.deepEqual(bars[8].map(n => n.beats), [1.5, 0.5, 0.5, 0.5, 0.5, 0.5]);
+  assert.equal(bars[8][3].key, null);
+  assert.ok(bars.slice(36, 43).flat().every(n => n.lyricless));
+  assert.equal(lyrics("月亮代表我的心").split("轻轻的一个吻").length - 1, 2);
+  assert.equal(lyrics("月亮代表我的心").split("你去想一想").length - 1, 3);
+  assert.equal(moon.at(-2).tied, true);
+  assert.equal(moon.at(-1).key, null);
+});
+
+test("倚音与主音共享一字和原拍长，转调和尾段变速不丢拍", () => {
+  const { notes } = readSheet({ title: "测试", bpm: 72, tonic: 1, key: "♭D", music: "(_5)1. 0:2 0- |甲" });
+  assert.deepEqual(notes.slice(0, 2).map(n => [n.lyric, n.extend, n.beats]),
+    [["甲", false, 0.125], ["甲", true, 1.375]]);
+  const coda = find("落叶归根").notes.filter(n => n.bpm === 60);
+  assert.ok(Math.abs(coda.reduce((sum, n) => sum + n.beats, 0) - 26) < 1e-6);
+  assert.equal(coda.filter(n => n.meter === 2).reduce((sum, n) => sum + n.beats, 0), 2);
+  assert.equal(coda.at(-1).meter, 4);
+});
+
+test("爱错按新谱在副歌弱起处转调，保留桥段升音和降 E 调尾奏", () => {
+  const notes = find("爱错").notes;
+  const changes = [];
+  let beat = 0;
+  notes.forEach((note, i) => {
+    if (note.tonic !== notes[i - 1]?.tonic) changes.push([beat, note.tonic]);
+    beat += note.beats;
+  });
+  assert.deepEqual(changes, [[0, 0], [47, 2], [92, 0], [131, 2], [195, 3]]);
+  assert.equal(lyrics("爱错").split("从来没想过").length - 1, 4);
+  assert.match(lyrics("爱错"), /世界oh找不回那些感觉/);
+  assert.ok(notes.some(n => n.lyric === "去" && n.accidental === 1 && n.tied));
+  assert.equal(notes.slice(-17).filter(n => n.accidental === -1).length, 2);
+  assert.equal(notes.at(-1).beats, 4);
+});
+
+test("保留附点、三连音、升降记号、低音和倍高音", () => {
+  assert.deepEqual(find("发如雪").notes.slice(0, 4).map(n => n.beats), [0.5, 0.25, 0.25, 1]);
+  assert.ok(find("发如雪").notes.some(n => displayedOctave(n) === 2 && n.lyric === "月"));
+  assert.ok(find("遇见").notes.some(n => displayedOctave(n) === -1 && n.lyric === "年"));
+  assert.ok(find("我不难过").notes.some(n => n.accidental === 1));
+  assert.equal(find("我不难过").notes.filter(n => n.beats === 1/3).length, 6);
+  assert.ok(find("后来").notes.some(n => n.accidental === -1));
+  assert.equal(find("歌唱祖国").meter, 2);
+  assert.ok(find("歌唱祖国").notes.some(n => n.beats === 0.75));
+  assert.ok(find("这世界那么多人").notes.some(n => displayedOctave(n) === 2 && n.key === 2));
+  assert.ok(find("落叶归根").notes.some(n => n.accidental === -1 && n.octave === 1));
+});
+
+test("普通小节缺拍和歌词错位在载入时报错", () => {
+  const base = { title: "测试", bpm: 60, tonic: 0, key: "C" };
+  assert.throws(() => readSheet({ ...base, music: "0 0 0" }), /小节/);
+  assert.throws(() => readSheet({ ...base, music: "0 0 0 1 |甲乙" }), /小节/);
+});
+
+for (const [title, [bpm, tonic, opening, total]] of Object.entries(expected)) {
+  test(title + "：完整模拟按键、换音、休止和延音，检查累计时长", () => {
+    const song = find(title);
+    assert.equal(song.bpm, bpm);
+    assert.equal(song.tonic, tonic);
+    assert.equal(song.notes.map(n => NUMERALS[n.key] ?? "0").join("").slice(0, opening.length), opening);
+    let now = 0;
+    let pending;
+    const clock = {
+      performance: { now: () => now },
+      setTimeout(fn, ms) { pending = { fn, at: now + ms }; },
+      clearTimeout() { pending = undefined; },
+    };
+    // Use the real keyboard state machine with a separate visual timeout.
+    const keys = createKeys(() => {}, { ...clock, setTimeout() {}, clearTimeout() {} });
+    let key;
+    let index = 0;
+    let beats = 0;
+    let elapsed = 0;
+    let finished = false;
+    const checkTime = () => assert.ok(Math.abs(now - elapsed) < 1.001, title + " 第" + index + "音");
+    playScore(song, {
+      press(value, source, note) {
+        checkTime();
+        assert.equal(key, undefined);
+        assert.equal(note, song.notes[index]);
+        assert.ok(!note.tied);
+        assert.equal(keys.down(value, source), true);
+        key = value;
+      },
+      release(source, replacing) {
+        checkTime();
+        assert.ok(!song.notes[index]?.tied);
+        assert.equal(replacing, song.notes[index]?.key != null);
+        assert.equal(keys.up(source), key);
+        key = undefined;
+      },
+      highlight(position, timing) {
+        checkTime();
+        assert.equal(position, index);
+        const n = song.notes[index++];
+        assert.equal(key ?? null, n.key);
+        assert.ok(n.key === null || (n.key >= 0 && n.key <= 7));
+        assert.ok(n.octave >= -1 && n.octave <= 2 && Math.abs(n.accidental) <= 1);
+        assert.ok(n.tonic >= -12 && n.tonic <= 11);
+        const duration = n.beats * 60000 / n.bpm;
+        assert.ok(Math.abs(timing.start - elapsed) < 1e-6);
+        assert.ok(Math.abs(timing.duration - duration) < 1e-6);
+        elapsed += duration;
+        beats += n.beats;
+      },
+      finish() { checkTime(); finished = true; },
+    }, clock);
+    while (pending) {
+      const { fn, at } = pending;
+      pending = undefined;
+      now = at;
+      fn();
     }
-    assert.deepEqual(phrases, expected);
-    assert.equal(song.notes.filter((n) => n.extend).length, {
-      传奇: 1, 花海: 1, 红尘客栈: 2, 后来: 3,
-    }[title] ?? 0);
-    assert.equal(song.notes.filter((n) => displayedOctave(n) === 2).length,
-      title === "发如雪" ? 2 : title === "花海" ? 5 : 0);
+    assert.ok(finished);
+    assert.equal(key, undefined);
+    assert.equal(index, song.notes.length);
+    assert.ok(Math.abs(beats - total) < 1e-6);
+    const expectedMs = title === "落叶归根" ? 256000 : total * 60000 / bpm;
+    assert.ok(Math.abs(elapsed - expectedMs) < 1e-6);
   });
 }
-
-
-test("歌唱祖国按上方 F 调简谱转录，保留前奏、附点、跨小节长音和休止", () => {
-  const song = SCORES.find(({ title }) => title === "歌唱祖国");
-  assert.equal(song.tonic, 5);
-  const intro = song.notes.filter(note => note.lyricless);
-  assert.equal(intro.map(({key}) => NUMERALS[key]).join(""), "5555555554321");
-  assert.equal(song.notes[intro.length].octave, -1);
-  assert.deepEqual(song.notes.slice(intro.length, intro.length + 2).map(note => note.beats), [0.75, 0.25]);
-  assert.equal(song.notes.filter(note => note.beats === 3).length, 2);
-  assert.equal(song.notes.at(-2).beats, 3.5);
-  assert.equal(song.notes.at(-1).key, null);
-});

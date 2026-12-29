@@ -1,7 +1,7 @@
 import { beginTake, replay, transcribe } from "./recording.js";
-import { playScore } from "./demo.js";
+import { playScore, scoreEvents } from "./demo.js";
 import { createKeys } from "./keys.js";
-import { MOUSE, clampTranspose, effectiveTuning, mouseTuning } from "./tuning.js";
+import { MOUSE, clampTranspose, effectiveTuning, mouseTuning, scoreTonic } from "./tuning.js";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { KEY_CODES, KEY_LABELS, SCORES } from "./scores.js";
 
@@ -21,16 +21,17 @@ const INITIAL_ACTIVITY = {
   position: -1,
   rejectedKey: null,
   mistakes: null,
-  message: "选择曲目后播放或跟练",
+  message: "弧线下的音符共唱一个字",
   tone: "idle",
 };
 
 function practiceKey(note) {
-  const register = note.octave > 0 ? "高八度 " : note.octave < 0 ? "低八度 " : "";
-  return register + (note.key === 7 ? "句号或逗号键" : KEY_LABELS[note.key]);
+  const register = note.octave === 2 ? "高两个八度 " : note.octave === 1 ? "高八度 " : note.octave < 0 ? "低八度 " : "";
+  return register + (note.key === 7 ? "逗号键" : KEY_LABELS[note.key]);
 }
 
-export function useInstrument() {
+export function useInstrument(free) {
+  const [tonic, setTonic] = useState(0);
   const [songIndex, setSongIndex] = useState(0);
   const [activity, setActivity] = useState(INITIAL_ACTIVITY);
   const [heldKeys, setHeldKeys] = useState([]);
@@ -50,7 +51,7 @@ export function useInstrument() {
   const [takes, setTakes] = useState(loadTakes);
   const [storageError, setStorageError] = useState(null);
   const songs = useMemo(() => [
-    ...SCORES, ...takes.filter(take => take.kind === "score").map(transcribe),
+    ...SCORES, ...takes.map(transcribe),
   ], [takes]);
   const song = songs[songIndex] ?? SCORES[0];
 
@@ -64,14 +65,14 @@ export function useInstrument() {
     }
   }
 
-  function record(kind) {
+  function record() {
     if (session.current.mode !== "idle") return;
     if (keys.reset()) command("release_manual");
     const started = performance.now();
-    recorder.current = beginTake(kind, effectiveTuning(settings.current), started);
+    recorder.current = beginTake(effectiveTuning(settings.current), started);
     resetActivity({
       mode: "record", started,
-      message: kind === "keys" ? "正在录制按键与变调" : "正在录制单声部曲谱",
+      message: "正在录制",
     });
   }
 
@@ -84,12 +85,10 @@ export function useInstrument() {
       return;
     }
     take.id = crypto.randomUUID();
-    const label = take.kind === "keys" ? "按键" : "曲谱";
-    take.title = label + " · " + new Date().toLocaleTimeString("zh-CN", { hour12: false });
+    take.title = "录制 · " + new Date().toLocaleTimeString("zh-CN", { hour12: false });
     storeTakes([take, ...takes]);
-    if (take.kind === "score") setSongIndex(SCORES.length);
-    else if (songIndex >= SCORES.length) setSongIndex(songIndex + 1);
-    setTakeNotice("已保存" + label + " · " + take.count + " 音");
+    setSongIndex(SCORES.length);
+    setTakeNotice("已保存录制 · " + take.count + " 音");
     resetActivity();
   }
 
@@ -103,16 +102,15 @@ export function useInstrument() {
   }
 
   function replayTake(take) {
+    updateTuning({ mouse: 0 });
     resetActivity({ mode: "replay", message: "正在回放 " + take.title });
-    if (keys.reset()) command("release_manual");
-    cancelDemo.current = replay(take, (name, payload) => {
+    startPlayback(take.events, () => replay(take, (name, payload) => {
       if (name === "start_note") keys.down(payload.key, "replay-" + payload.key);
       if (name === "release_note") keys.up("replay-" + payload.key);
-      if (["start_note", "release_note", "set_tuning"].includes(name)) command(name, payload);
     }, () => {
       setTakeNotice("回放完成");
       resetActivity();
-    });
+    }));
   }
 
   function command(name, payload) {
@@ -159,10 +157,10 @@ export function useInstrument() {
   function resetActivity(changes = {}) {
     cancelDemo.current?.();
     cancelDemo.current = null;
-    if (session.current.mode === "replay") {
+    if (session.current.mode === "replay" || session.current.mode === "demo") {
       keys.reset();
-      command("release_manual");
-      command("set_tuning", effectiveTuning(settings.current));
+      command("stop_sequence");
+      if (session.current.mode === "replay") command("set_tuning", effectiveTuning(settings.current));
     }
     clearTimeout(feedbackTimer.current);
     updateActivity({ ...INITIAL_ACTIVITY, ...changes });
@@ -180,17 +178,36 @@ export function useInstrument() {
     setSongIndex(index);
   }
 
+  function startPlayback(events, follow) {
+    keys.reset();
+    // Start the visual clock at dispatch. A hidden WebView might not receive
+    // the bridge response until the song is well under way.
+    let cancelVisuals;
+    const cancel = () => cancelVisuals?.();
+    cancelDemo.current = cancel;
+    audioQueue.current = audioQueue.current.then(() => {
+      if (cancelDemo.current !== cancel) return;
+      const ready = invoke?.("play_sequence", { events });
+      cancelVisuals = follow();
+      return ready;
+    }).catch(error => {
+      if (cancelDemo.current !== cancel) return;
+      resetActivity({ message: "播放失败", tone: "error" });
+      setAudio({ message: String(error), state: "error" });
+    });
+  }
+
   function startDemo() {
     resetActivity({ mode: "demo", message: "正在示范播放", tone: "active" });
 
-    cancelDemo.current = playScore(song, {
-      press,
-      release,
+    startPlayback(scoreEvents(song), () => playScore(song, {
+      press: keys.down,
+      release: keys.up,
       highlight: (position, timing) => updateActivity({ position, timing }),
       finish: () => resetActivity({
         position: song.notes.length, message: "示范播放完成", tone: "success",
       }),
-    });
+    }));
   }
 
   function startPractice() {
@@ -199,7 +216,7 @@ export function useInstrument() {
   }
 
   function nextTarget(from, correct = false) {
-    const position = song.notes.findIndex((event, index) => index >= from && event.key !== null);
+    const position = song.notes.findIndex((event, index) => index >= from && event.key !== null && !event.tied);
     if (position < 0) {
       updateActivity({
         position: song.notes.length, mode: "idle", rejectedKey: null, message: "跟练完成", tone: "success",
@@ -230,15 +247,15 @@ export function useInstrument() {
     feedbackTimer.current = setTimeout(() => updateActivity({ rejectedKey: null }), 360);
   }
 
-  function press(key, source, scoreNote) {
+  function press(key, source) {
     if (session.current.mode === "replay" || !keys.down(key, source)) return;
     const target = session.current.mode === "practice" ? song.notes[session.current.position] : null;
-    const event = scoreNote ?? (target?.key === key ? target : null);
+    const event = target?.key === key ? target : null;
     command("start_note", {
       key,
       accidental: event?.accidental ?? 0,
       octave: event?.octave ?? 0,
-      tonic: event ? song.tonic : undefined,
+      tonic: free ? tonic : scoreTonic(song, session.current.position),
     });
     if (target) judge(key, target.key);
   }
@@ -268,10 +285,11 @@ export function useInstrument() {
       return;
     }
     if (event.target.closest?.("input, textarea, [contenteditable]")) return;
-    const key = KEY_CODES.indexOf(event.code === "Comma" ? "Period" : event.code);
+    // Only the eight game keys sound: the harmonica in game has no period or slash key.
+    const key = KEY_CODES.indexOf(event.code);
     if (key < 0) return;
     event.preventDefault();
-    press(key, event.code);
+    if (!event.repeat) press(key, event.code);
   });
   const keyUp = useEffectEvent((event) => release(event.code));
 
@@ -284,8 +302,10 @@ export function useInstrument() {
     if (held !== mouse) updateTuning({ mouse });
   });
   const resetInputs = useEffectEvent(() => {
-    if (["record", "replay", "demo"].includes(session.current.mode)) stop();
-    if (keys.reset()) command("release_manual");
+    const { mode } = session.current;
+    if (mode === "replay") return;
+    if (mode === "record") stop();
+    if (keys.reset(mode === "demo" ? "demo" : undefined)) command("release_manual");
     updateTuning({ mouse: 0 });
   });
   const onVisibility = useEffectEvent(() => {
@@ -305,13 +325,19 @@ export function useInstrument() {
     return () => {
       controller.abort();
       keys.reset();
-      cancelDemo.current?.();
+      if (cancelDemo.current) {
+        cancelDemo.current();
+        cancelDemo.current = null;
+        command("stop_sequence");
+      }
       clearTimeout(feedbackTimer.current);
     };
   }, []);
 
   return {
     activity,
+    tonic,
+    setTonic,
     audio,
     heldKeys,
     takes,

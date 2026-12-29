@@ -1,10 +1,12 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod audio;
+mod playback;
 mod synth;
 
 use audio::Audio;
-use synth::{Command, SCALE};
+use playback::{Event, Timeline};
+use synth::Command;
 
 #[tauri::command]
 fn audio_status(audio: tauri::State<'_, Audio>) -> Result<(), String> {
@@ -17,26 +19,19 @@ fn start_note(
     key: u8,
     accidental: i8,
     octave: i8,
-    tonic: Option<u8>,
+    tonic: Option<i8>,
 ) -> Result<(), String> {
-    let base = SCALE.get(usize::from(key)).ok_or("键位无效")?;
-    let tonic = tonic.unwrap_or_default();
-    if !(-1..=1).contains(&accidental) || !(-1..=1).contains(&octave) || tonic > 11 {
-        return Err("曲谱音高无效".into());
-    }
-
-    audio.send(Command::Start {
-        slot: key,
-        semitones: base + accidental + 12 * octave + tonic as i8,
-    })
+    audio.send(playback::note(
+        key,
+        accidental,
+        octave,
+        tonic.unwrap_or_default(),
+    )?)
 }
 
 #[tauri::command]
 fn release_note(audio: tauri::State<'_, Audio>, key: u8) -> Result<(), String> {
-    if usize::from(key) >= SCALE.len() {
-        return Err("键位无效".into());
-    }
-    audio.send(Command::Release(key))
+    audio.send(playback::release(key)?)
 }
 
 #[tauri::command]
@@ -50,9 +45,17 @@ fn set_tuning(
     transpose: i8,
     half_step: bool,
 ) -> Result<(), String> {
-    audio.send(Command::Tune(
-        transpose.clamp(-12, 12) + i8::from(half_step),
-    ))
+    audio.send(playback::tune(transpose, half_step))
+}
+
+#[tauri::command]
+fn play_sequence(audio: tauri::State<'_, Audio>, events: Vec<Event>) -> Result<(), String> {
+    audio.play(Timeline::new(events)?)
+}
+
+#[tauri::command]
+fn stop_sequence(audio: tauri::State<'_, Audio>) -> Result<(), String> {
+    audio.play(Timeline::default())
 }
 
 fn main() {
@@ -82,6 +85,8 @@ fn main() {
             release_note,
             release_manual,
             set_tuning,
+            play_sequence,
+            stop_sequence,
         ])
         .run(tauri::generate_context!())
         .expect("口琴启动失败");

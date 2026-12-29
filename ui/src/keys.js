@@ -1,55 +1,55 @@
-// Audio follows actual input. Only the visual feedback persists across a very short tap.
+// The newest attack owns the instrument. A superseded input must be lifted
+// before it can play again, even if the OS keeps sending keydown repeats.
 export function createKeys(publish, clock = globalThis) {
-  const sources = new Map();
-  const illuminated = new Set();
-  const deadlines = new Map();
-  const timers = new Map();
-
-  function cancel(key) {
-    clock.clearTimeout(timers.get(key));
-    timers.delete(key);
-  }
+  const held = new Set();
+  const owners = new Set();
+  let active;
+  let deadline = 0;
+  let timer;
 
   function down(key, source) {
-    if (sources.has(source)) return false;
-    const held = [...sources.values()].includes(key);
-    sources.set(source, key);
-    if (held) return false;
+    if (held.has(source)) return false;
+    held.add(source);
+    if (active === key) {
+      owners.add(source);
+      return false;
+    }
 
-    cancel(key);
-    deadlines.set(key, clock.performance.now() + 85);
-    illuminated.add(key);
-    publish([...illuminated]);
+    clock.clearTimeout(timer);
+    owners.clear();
+    owners.add(source);
+    active = key;
+    deadline = clock.performance.now() + 85;
+    publish([key]);
     return true;
   }
 
   function up(source) {
-    const key = sources.get(source);
-    if (key === undefined) return;
-    sources.delete(source);
-    if ([...sources.values()].includes(key)) return;
-
-    const remaining = deadlines.get(key) - clock.performance.now();
-    deadlines.delete(key);
-    function dim() {
-      timers.delete(key);
-      illuminated.delete(key);
-      publish([...illuminated]);
-    }
-    if (remaining > 0) timers.set(key, clock.setTimeout(dim, remaining));
-    else dim();
+    held.delete(source);
+    if (!owners.delete(source) || owners.size) return;
+    const key = active;
+    active = undefined;
+    // Very short taps stay visible only until the next attack.
+    const remaining = deadline - clock.performance.now();
+    if (remaining > 0) timer = clock.setTimeout(() => publish([]), remaining);
+    else publish([]);
     return key;
   }
 
-  function reset() {
-    const playing = sources.size > 0;
-    for (const key of timers.keys()) cancel(key);
-    sources.clear();
-    deadlines.clear();
-    if (illuminated.size) {
-      illuminated.clear();
-      publish([]);
+  function reset(keepSource) {
+    if (keepSource && owners.has(keepSource)) {
+      held.clear();
+      owners.clear();
+      held.add(keepSource);
+      owners.add(keepSource);
+      return false;
     }
+    const playing = active !== undefined;
+    clock.clearTimeout(timer);
+    held.clear();
+    owners.clear();
+    active = undefined;
+    publish([]);
     return playing;
   }
 

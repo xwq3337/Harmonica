@@ -1,19 +1,21 @@
 const STEPS = [0, 2, 4, 5, 7, 9, 11, 12];
 const QUARTER_BEAT_MS = 125; // 120 bpm, quantized to sixteenth notes
 
-export function beginTake(kind, tuning, now = performance.now()) {
+export function beginTake(tuning, now = performance.now()) {
   const events = [{ at: 0, name: "set_tuning", payload: tuning }];
-  const held = new Set();
+  let active;
   let count = 0;
 
   function capture(name, payload, time = performance.now()) {
     if (name === "start_note") {
-      held.add(payload.key);
+      if (active !== undefined) capture("release_note", { key: active }, time);
+      active = payload.key;
       count++;
     } else if (name === "release_note") {
-      if (!held.delete(payload.key)) return;
+      if (active !== payload.key) return;
+      active = undefined;
     } else if (name === "release_manual") {
-      for (const key of held) capture("release_note", { key }, time);
+      if (active !== undefined) capture("release_note", { key: active }, time);
       return;
     } else if (name !== "set_tuning") return;
     events.push({ at: Math.round(time - now), name, payload });
@@ -25,7 +27,7 @@ export function beginTake(kind, tuning, now = performance.now()) {
     const first = events.find((event) => event.name === "start_note").at;
     const timeline = events.map(event => ({ ...event, at: Math.max(0, event.at - first) }));
     const duration = timeline.at(-1).at;
-    return { kind, events: timeline, count, duration };
+    return { events: timeline, count, duration };
   }
 
   return { capture, finish, get count() { return count; } };
@@ -58,12 +60,18 @@ export function transcribe(take) {
         notes.push({ key: null, beats: gap / 4 });
         cursor += gap;
       }
-      const pitch = STEPS[payload.key] + shift;
-      const octave = Math.min(1, Math.floor(pitch / 12));
-      const degree = pitch - octave * 12;
+      const root = payload.tonic ?? 0;
+      const pitch = STEPS[payload.key] + shift + root;
+      // Keep the written pitch within the keyboard's register at extreme shifts.
+      const tonic = pitch - root < -12 ? root - 12 : pitch - root > 35 ? 11 : root;
+      const relative = pitch - tonic;
+      // Use the comma key for high 1 (and its sharp), just as printed scores do.
+      const useComma = relative >= 12 && relative % 12 < 2;
+      const octave = Math.min(2, Math.floor(relative / 12) - Number(useComma));
+      const degree = pitch - tonic - octave * 12;
       const key = STEPS.findLastIndex((step) => step <= degree);
       sourceKey = payload.key;
-      current = { key, octave, accidental: degree - STEPS[key] };
+      current = { key, octave, tonic, accidental: degree - STEPS[key] };
       notes.push(current);
     } else if (name === "release_note" && current && sourceKey === payload.key) {
       lift(at);

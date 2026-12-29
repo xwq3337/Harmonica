@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "prebuild": "node -e \"import('./src/scores.js')\"",
     "build": "vite build"
   },
   "dependencies": {

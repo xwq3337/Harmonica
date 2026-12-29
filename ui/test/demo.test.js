@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { playScore } from "../src/demo.js";
+import { playScore, scoreEvents } from "../src/demo.js";
 import { score, SCORES } from "../src/scores.js";
 import { createKeys } from "../src/keys.js";
 
@@ -21,11 +21,33 @@ function setup(t) {
   return { events, run: (song) => playScore(song, handlers, clock), tick: (ms) => t.mock.timers.tick(ms) };
 }
 
+test("桌面后台演奏与前台逐音换键一致，休止和最后一音松键，连音不重按", () => {
+  for (const song of SCORES) {
+    const queue = scoreEvents(song);
+    let index = 0;
+    let at = 0;
+    let active = null;
+    for (const note of song.notes) {
+      if (note.key === null && active !== null) {
+        assert.deepEqual(queue[index++], { at, name: "release_note", payload: { key: active } });
+      } else if (note.key !== null && !note.tied) {
+        const { key, accidental, octave, tonic } = note;
+        assert.deepEqual(queue[index++], { at, name: "start_note", payload: { key, accidental, octave, tonic } });
+      }
+      active = note.key;
+      at += note.beats * 60000 / note.bpm;
+    }
+    if (active !== null) assert.deepEqual(queue[index++], { at, name: "release_note", payload: { key: active } });
+    assert.equal(index, queue.length);
+  }
+});
+
 test("逐音按键和抬键，重复同音重按，休止空拍，停止后取消后续按键", (t) => {
   const { events, run, tick } = setup(t);
   const note = { key: 2, beats: 1, accidental: 1, octave: -1 };
   const cancel = run({ bpm: 60, notes: [note, { key: null, beats: 1 }, note, note] });
   tick(860);
+  assert.deepEqual(events, [["down", 2, 1, -1], ["step", 0]]);
   tick(140);
   tick(1000);
   tick(860);
@@ -33,11 +55,31 @@ test("逐音按键和抬键，重复同音重按，休止空拍，停止后取�
   cancel();
   tick(5000);
   assert.deepEqual(events, [
-    ["step", 0], ["down", 2, 1, -1], ["up", 2],
+    ["down", 2, 1, -1], ["step", 0], ["up", 2],
     ["step", 1],
-    ["step", 2], ["down", 2, 1, -1], ["up", 2],
-    ["step", 3], ["down", 2, 1, -1], ["up", 2],
+    ["down", 2, 1, -1], ["step", 2], ["up", 2],
+    ["down", 2, 1, -1], ["step", 3], ["up", 2],
   ]);
+});
+
+test("延音跨小节持续按住，到换音拍点直接切换，只有休止留空", (t) => {
+  const { events, run, tick } = setup(t);
+  const a = { key: 0, accidental: 0, octave: 0, beats: 0.25 };
+  run({ bpm: 60, notes: [
+    a, { ...a, tied: true, startsBar: true, beats: 0.75 },
+    { ...a, key: 1 }, { key: null, beats: 0.5 }, a,
+  ] });
+  tick(250);
+  tick(749);
+  assert.deepEqual(events, [["down", 0, 0, 0], ["step", 0], ["step", 1]]);
+  tick(1);
+  assert.deepEqual(events.slice(-3), [["up", 0], ["down", 1, 0, 0], ["step", 2]]);
+  tick(250);
+  tick(499);
+  assert.deepEqual(events.slice(-2), [["up", 1], ["step", 3]]);
+  tick(1);
+  tick(250);
+  assert.deepEqual(events.slice(-4), [["down", 0, 0, 0], ["step", 4], ["up", 0], ["end"]]);
 });
 
 test("一个字可以跨小节连续唱三个音，休止不消耗歌词，同字再唱独立高亮", () => {
@@ -59,7 +101,8 @@ test("内置曲目逐字对齐，续音沿用前一个字，休止处留空", ()
       const hasLyric = note.key !== null && !note.lyricless;
       if (hasLyric && !note.extend) cursor++;
       assert.equal(note.lyricIndex, hasLyric ? cursor : null);
-      assert.equal(note.lyric.length, hasLyric ? 1 : 0);
+      if (hasLyric) assert.match(note.lyric, /^(?:\p{Script=Han}|YE|WO|HO|oh)$/u);
+      else assert.equal(note.lyric, "");
     }
   }
 });

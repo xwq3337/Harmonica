@@ -1,14 +1,27 @@
-export const KEY_CODES = ["KeyZ", "KeyX", "KeyC", "KeyV", "KeyB", "KeyN", "KeyM", "Period"];
-export const KEY_LABELS = ["Z", "X", "C", "V", "B", "N", "M", "."];
+import snow from "./sheets/snow.js";
+import meet from "./sheets/meet.js";
+import orchid from "./sheets/orchid.js";
+import legend from "./sheets/legend.js";
+import sea from "./sheets/sea.js";
+import inn from "./sheets/inn.js";
+import sad from "./sheets/sad.js";
+import anthem from "./sheets/anthem.js";
+import later from "./sheets/later.js";
+import march from "./sheets/march.js";
+import moon from "./sheets/moon.js";
+import wrong from "./sheets/wrong.js";
+import world from "./sheets/world.js";
+import night from "./sheets/night.js";
+import leaves from "./sheets/leaves.js";
+import lalaland from "./sheets/lalaland.js";
+import lifetime from "./sheets/lifetime.js";
+import springFestival from "./sheets/springFestival.js";
+import regret from "./sheets/regret.js";
+import lawrence from "./sheets/lawrence.js";
+
+export const KEY_CODES = ["KeyZ", "KeyX", "KeyC", "KeyV", "KeyB", "KeyN", "KeyM", "Comma"];
+export const KEY_LABELS = ["Z", "X", "C", "V", "B", "N", "M", ","];
 export const NUMERALS = ["1", "2", "3", "4", "5", "6", "7", "1"];
-
-function note(key, beats = 1, { accidental = 0, octave = 0, extend = false } = {}) {
-  return { key, beats, accidental, octave, extend };
-}
-
-function rest(beats = 1) {
-  return note(null, beats);
-}
 
 export function score(title, bpm, lyrics, bars) {
   const syllables = Array.from(lyrics ?? "");
@@ -42,160 +55,108 @@ export function score(title, bpm, lyrics, bars) {
   };
 }
 
-// One row per phrase in the supplied pictures. Red runs use the upper register.
-// The sheets omit timing, so each printed note receives one equal practice beat.
-function excerpt(title, rows) {
-  const bars = rows.map(([words, keys, extraNotes = 0]) => {
-    const events = keys.split(" ").flatMap((run) => {
-      const octave = Number(run.startsWith("^"));
-      return Array.from(run.slice(octave), (label) => {
-        // The pictures use comma for the app's eighth key.
-        const key = KEY_LABELS.indexOf(label === "," ? "." : label);
-        if (key < 0) throw new Error(title + "的键位无效：" + label);
-        return { ...note(key, 1, { octave }), lyricless: words === null };
-      });
-    });
-    if (words !== null && Array.from(words).length + extraNotes !== events.length) {
-      throw new Error(title + "的歌词与键位不匹配：" + words);
-    }
-    // Keep notes where an unspecified extra note is provisionally assigned to the last word.
-    for (let index = 1; index <= extraNotes; index++) events.at(-index).extend = true;
-    return events;
-  });
-  const lyrics = rows.map(([words]) => words).join("");
-  return {
-    ...score(title, 96, lyrics, bars),
-    excerpt: true,
-    equalBeats: true,
-    provisionalEndings: rows.filter(([, , extraNotes]) => extraNotes).length,
-  };
-}
-
-// A compact transcription of the upper staff in the supplied 2/4 score.
-function anthem() {
-  const notes = (bar, lyricless = false) => bar.split(" ").map((token) => {
-    const [, digit, register, duration, extend] = /^(\d)([+-])?(?::([\d.]+))?(~)?$/.exec(token);
-    const degree = Number(digit);
-    const key = degree === 0 ? null : degree === 1 && register === "+" ? 7 : degree - 1;
-    const octave = register === "-" ? -1 : register === "+" && key !== 7 ? 1 : 0;
-    return { ...note(key, Number(duration ?? 1), { octave, extend: Boolean(extend) }), lyricless };
-  });
-  const intro = [
-    "5:0.25 5:0.25",
-    "5:1.5 5:0.25 5:0.25",
-    "5:1.5 5:0.25 5:0.25",
-    "5:0.5 4:0.5 3:0.5 2:0.5",
-    "1",
-  ];
-  const verse = [
-    "5-:0.75 5-:0.25", "1 5-", "3 1", "5:1.5 6:0.5~",
-    "5 5:0.75 5:0.25", "1+ 1+", "6:0.75 5:0.25 4:0.5 6:0.5~", "5:3",
-    "5:0.75 5:0.25", "6 6", "2 2:0.75 2:0.25", "5:1.5 4:0.5~",
-    "3 5-:0.75 5-:0.25", "5 5:0.5 6:0.5~", "5:0.5 4:0.5 3:0.5 2:0.5~", "1:3",
-    "5:0.75 5:0.25", "1+ 1+", "6 6:0.75 5:0.25", "4:1.5 5:0.5~",
-    "6 2:0.75 2:0.25", "5 5:0.5 6:0.5~", "5:0.5 4:0.5 3:0.5 2:0.5~", "1:3.5 0:0.5",
-  ];
-  const lyrics = "五星红旗迎风飘扬胜利歌声多么响亮" +
-    "歌唱我们亲爱的祖国从今走向繁荣富强".repeat(2);
-  return {
-    ...score("歌唱祖国", 108, lyrics, [
-      ...intro.map((bar) => notes(bar, true)), ...verse.map((bar) => notes(bar)),
-    ]),
-    tonic: 5,
-    notation: "1=F · 2/4 · 图中第一段",
-    excerpt: true,
-  };
-}
-
-export const SCORES = [
-  excerpt("发如雪", [
-    ["你发如雪凄美了离别", "B ^XCCXCBNB"],
-    ["你发如雪纷飞了眼泪", "B ^XCCXCBNB"],
-    ["我焚香感动了谁", "^ZXCNBCB"],
-    ["我等待苍老了谁", "^ZXCNBCB"],
-    ["邀明月让回忆皎洁", "^BN,NBCBC"],
-    ["红尘醉微醺的岁月", "^BN,NBCBC"],
-    ["爱在月光下完美", "^ZXCZ N ^CX"],
-    ["我用无悔刻永世爱你的碑", "^Z N ^CXZZ N ^ZXXZ"],
-  ]),
-  excerpt("遇见", [
-    ["听见冬天的离开", "^BCBXCXZ"],
-    ["我在某年某月醒过来", ",MNM,M ^ZXC"],
-    ["我想我等我期待", "^BCBXCXZ"],
-    ["未来却不能因此安排", ",MNM,M, ^XZ"],
-  ]),
-  excerpt("兰亭序", [
-    ["无关风月", "BN ^ZX"],
-    ["情字何解", "^CBNC"],
-    ["我题序等你回", "^ZXZCXZ"],
-    ["怎落笔都不对", "^XXZCXZ"],
-    ["悬笔一绝", "^ZXCB"],
-    ["而我独缺", "N ^ZCX"],
-    ["那岸边浪千叠", "^CXZ NB ^C"],
-    ["你一生的了解", "^Z NB ^CXZ"],
-  ]),
-  excerpt("传奇", [
-    ["宁愿相信我们前世有约", "^ZZZ B ^ZBVCXZ"],
-    ["今生的爱情故事不会再改变", "^ZCBNBNBNBCBC"],
-    ["宁愿用这一生等你发现", "^ZZZ B ^ZBVCXZ"],
-    ["我一直在你身边从未走远", "^ZCBNBNBNBCBB", 1],
-  ]),
-  excerpt("花海", [
-    ["不要你离开", "^ZXCBB"],
-    ["原谅说太快", "^ZXCBB"],
-    ["距离隔不开", "^CXZXC"],
-    ["爱成了阻碍", "^CXZXZ"],
-    ["思念变成海", "^ZXCM,"],
-    ["情歌被打败", "^ZXCBZ"],
-    ["在窗外进不来", "^,MNBNB"],
-    ["爱已不存在", "^,, MNM ^,", 1],
-  ]),
-  excerpt("红尘客栈", [
-    ["剑出鞘恩怨了谁笑", "BN ^C BN ^CZX"],
-    ["我只求今朝拥你入怀抱", "^CXZ B ^X CB ^X B ^Z"],
-    ["红尘客栈风似刀", "^ZXCBNCX"],
-    ["骤雨落宿命敲", "^XZXCBC"],
-    ["任武林风骚", "^XXCXZ N ^Z", 2],
-    ["我却只为你折腰", "^XC N ^XCZX"],
-    ["过荒村野桥寻世外古道", "^CXZ B ^X CB ^XCC"],
-    ["远离人间尘嚣", "^Z N ^ZXCX"],
-    ["柳絮飘执子之手逍遥", "^Z N ^ZXCBCXZ"],
-  ]),
-  excerpt("我不难过", [
-    [null, "^ZBXZXZ M ^ZB MM"],
-    [null, "^BNBNB N ^NCVVVVV N ^BV"],
-    [null, "^VV N ^BVZXCBBBXCZ"],
-    [null, "^XC N ^ZZXC N ^ZZXC N ^ZXZXZ"],
-  ]),
-  anthem(),
-  excerpt("后来", [
-    ["后来我总算学会了", "^CXZZZXCVC", 1],
-    ["如何去爱", "^VXZX"],
-    ["可惜你", "MM,"],
-    ["早已远去消失在人海", "NNM ^ZZXC MM"],
-    ["后来终于在眼泪中明白", ",MN ^NBVCVB M,", 1],
-    ["有些人一旦错过就不在", "^VCVVVCX ,M ^XZ", 1],
-  ]),
-  score("月潮", 88, "月落江心潮声近一叶轻舟入梦来", [
-    [note(0), note(2), note(4), note(5)],
-    [note(4), note(2), note(1, 2)],
-    [note(2, 0.5), note(3, 0.5), note(4), rest(), note(7)],
-    [note(5), note(4), note(0, 2)],
-  ]),
-  score("风过苇洲", 104, "风吹芦苇白水面微凉归舟远晚霞满窗", [
-    [note(5, 0.5, { octave: -1 }), note(6, 0.5, { octave: -1 }), note(0), note(1), note(4)],
-    [note(3), note(2, 0.5), note(1, 0.5), note(2, 2)],
-    [note(4), note(5), note(2), rest()],
-    [note(1, 0.5), note(2, 0.5), note(1), note(0, 2)],
-  ]),
-  score("薄暮星火", 76, "暮色渐深星火明沿着小路到天晴", [
-    [note(2), note(3, 0.5), note(3, 0.5, { accidental: 1 }), note(4, 2)],
-    [note(7), note(6), note(5, 1.5), rest(0.5)],
-    [note(4), note(3, 0.5, { accidental: 1 }), note(3, 0.5), note(2), note(1, 1, { extend: true })],
-    [note(2, 0.5), note(1, 0.5), note(0, 3)],
-  ]),
-];
-
 export function displayedOctave({ key, octave }) {
   return octave + Number(key === 7);
 }
+
+
+// A–G are the upper octave's 1–7, H–J are double-high 1–3, _ lowers a digit.
+// Each group is one beat, subdivided as 4, 2+2, 2+1+1 or 1+1+1+1
+// sixteenths. :31 is dotted, :t is a triplet, h is a 32nd, q a dotted 16th.
+// - adds a beat, . adds half.
+// ~ continues a syllable (same pitch = tie). ! marks a partial measure.
+// (23)1 plays two grace notes within the written duration of 1.
+// A line without | is instrumental. * marks an instrumental group in a vocal bar.
+// @ changes the tonic in semitones from C4.
+function group(text, lyricless, tonic) {
+  const [symbols, rhythm] = text.split(":");
+  const pitches = symbols.replace(/[-.]+$/, "");
+  const tokens = pitches.match(/~?(?:\((?:[#b]?_?[1-7A-J])+\))?[#b]?_?[0-7A-J]/g);
+  if (!tokens || tokens.join("") !== pitches) throw new Error("无效简谱 " + text);
+  const units = rhythm === "t" ? [4/3, 4/3, 4/3] :
+    Array.from(rhythm ?? ["", "4", "22", "211", "1111"][tokens.length] ?? "",
+      n => n === "h" ? 0.5 : n === "q" ? 1.5 : Number(n));
+  if (units.length !== tokens.length || units.some(n => !(n > 0))) throw new Error("时值错误 " + text);
+  function event(token, beats, continuation) {
+    const symbol = token.at(-1);
+    const high = "ABCDEFGHIJ".indexOf(symbol);
+    const degree = high < 0 ? Number(symbol) : high % 7 + 1;
+    const key = degree === 0 ? null : high >= 0 && degree === 1 ? 7 : degree - 1;
+    const octave = token.includes("_") ? -1 : Math.max(0, Math.ceil(high / 7));
+    return {
+      key, octave, tonic, lyricless, beats,
+      accidental: Number(token.includes("#")) - Number(token.includes("b")),
+      extend: !lyricless && continuation,
+      continuation,
+    };
+  }
+  return tokens.flatMap((token, i) => {
+    const extra = i === tokens.length - 1 ? symbols.slice(pitches.length) : "";
+    const beats = units[i] / 4 + extra.length - Number(extra.endsWith(".")) / 2;
+    const continuation = token.startsWith("~");
+    const close = token.indexOf(")");
+    if (close < 0) return event(token, beats, continuation);
+    const main = token.slice(close + 1);
+    if (main === "0") throw new Error("休止符不能带倚音 " + text);
+    const grace = token.slice(0, close).match(/[#b]?_?[1-7A-J]/g);
+    const duration = Math.min(1 / 8, beats / (2 * grace.length));
+    return [
+      ...grace.map((pitch, j) => event(pitch, duration, continuation || j > 0)),
+      event(main, beats - duration * grace.length, true),
+    ];
+  });
+}
+
+export function readSheet({ title, bpm, tonic, key, meter = 4, music, assumed = false, excerpt = false }) {
+  let shift = tonic;
+  let barBeats = meter;
+  let tempo = bpm;
+  const bars = [];
+  const words = [];
+  for (const raw of music.trim().split(/\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    const change = line.match(/^([1-9])\/4(?:=([1-9]\d*))?$/);
+    if (change) {
+      barBeats = Number(change[1]);
+      if (change[2]) tempo = Number(change[2]);
+      continue;
+    }
+    if (line.startsWith("@")) {
+      shift = Number(line.slice(1));
+      continue;
+    }
+    const [notes, lyrics] = line.split("|").map(part => part.trim());
+    const partial = notes.startsWith("!");
+    const events = notes.replace(/^!/, "").trim().split(/\s+/)
+      .flatMap(token => token.startsWith("*")
+        ? group(token.slice(1), true, shift)
+        : group(token, lyrics === undefined, shift));
+    const length = events.reduce((sum, n) => sum + n.beats, 0);
+    const syllables = events.filter(n => n.key !== null && !n.extend && !n.lyricless).length;
+    const lineWords = lyrics?.match(/[A-Za-z]+|\S/gu) ?? [];
+    if ((!partial && Math.abs(length - barBeats) > 1e-8) || syllables !== lineWords.length) {
+      throw new Error(title + " 第" + (bars.length + 1) + "小节 " + line + "（" + length + "拍，" + syllables + "字）");
+    }
+    for (const event of events) {
+      event.bpm = tempo;
+      event.meter = barBeats;
+    }
+    words.push(...lineWords);
+    bars.push(events);
+  }
+  const song = score(title, bpm, words, bars);
+  let previous;
+  for (const note of song.notes) {
+    note.tied = note.continuation && previous?.key === note.key && previous.octave === note.octave &&
+      previous.accidental === note.accidental && previous.tonic === note.tonic;
+    previous = note;
+  }
+  return { ...song, tonic, meter, assumed, excerpt, notation: "1=" + key };
+}
+
+export const SCORES = [
+  snow, meet, orchid, legend, sea, inn, sad, anthem, later,
+  march, moon, wrong, world, night, leaves, lalaland,
+  lifetime, springFestival, regret, lawrence,
+].map(readSheet);

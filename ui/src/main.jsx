@@ -1,10 +1,11 @@
 import { Recorder } from "./Recorder.jsx";
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AudioLines, Check, ChevronsUpDown, CircleDot, Hash, Minus, Music2, Play, Plus, Square, X } from "lucide-react";
 import { displayedOctave, KEY_LABELS, NUMERALS } from "./scores.js";
-import { MOUSE } from "./tuning.js";
+import { demoIndicators, MOUSE } from "./tuning.js";
 import { useInstrument } from "./useInstrument.js";
+import { beatLabel, scoreDisplay } from "./scoreDisplay.js";
 import "./style.css";
 
 const nativeWindow = window.__TAURI__?.window.getCurrentWindow();
@@ -52,24 +53,32 @@ const ScoreNote = React.memo(function ScoreNote({ lyricActive, event, separated,
 
   return (
     <li className={classes} aria-current={current ? "step" : undefined}>
+      {event.span > 0 && (
+        <svg className="slur" data-active={lyricActive} aria-hidden="true"
+          style={{ "--steps": event.span, "--bars": event.bars }}
+          viewBox="0 0 100 12" preserveAspectRatio="none">
+          <path d="M0 11 C18 -3 82 -3 100 11 C80 0 20 0 0 11" fill="currentColor" />
+        </svg>
+      )}
       <span className="score-pitch" aria-hidden="true"
         data-double={octave === 2} data-accidental={symbol} data-octave={octave > 0 ? "high" : octave < 0 ? "low" : undefined}>
         {key === null ? "0" : NUMERALS[key]}
       </span>
-      <span className="sr-only">{key === null ? "休止" : register + alteration + NUMERALS[key]}，{beats} 拍</span>
+      <span className="sr-only">{key === null ? "休止" : register + alteration + NUMERALS[key]}，{beats === 1/3 ? "三分之一" : beats} 拍</span>
       <span className="note-lyric" data-active={lyricActive}>
-        {event.extend ? <><span aria-hidden="true">⌒</span><span className="sr-only">延唱{event.lyric}</span></> : event.lyric}
+        {event.extend ? <span className="sr-only">换音续唱{event.lyric}</span> : event.lyric}
       </span>
-      {beats !== 1 && <span className="note-length" aria-hidden="true">{beats === 0.5 ? "½" : beats}</span>}
+      {beats !== 1 && <span className="note-length" aria-hidden="true">{beatLabel(beats)}</span>}
     </li>
   );
 });
 
-function SongPicker({ songs, selected, onSelect }) {
+function Picker({ id, label, items, selected, onSelect, columns = 1, prefix, disabled }) {
   const root = useRef(null);
   const trigger = useRef(null);
   const [active, setActive] = useState(null);
   const open = active !== null;
+  const listId = id + "-list";
 
   useLayoutEffect(() => {
     if (open) root.current.querySelector('[role="option"][data-active="true"]')
@@ -95,12 +104,17 @@ function SongPicker({ songs, selected, onSelect }) {
     switch (event.key) {
       case "ArrowDown":
       case "ArrowUp": {
-        const step = event.key === "ArrowDown" ? 1 : -1;
-        setActive(open ? (active + step + songs.length) % songs.length : selected);
+        const step = event.key === "ArrowDown" ? columns : -columns;
+        setActive(open ? (active + step + items.length) % items.length : selected);
         break;
       }
+      case "ArrowLeft":
+      case "ArrowRight":
+        if (columns === 1) return;
+        setActive(((active ?? selected) + (event.key === "ArrowRight" ? 1 : -1) + items.length) % items.length);
+        break;
       case "Home": setActive(0); break;
-      case "End": setActive(songs.length - 1); break;
+      case "End": setActive(items.length - 1); break;
       case "Enter":
       case " ":
         if (open) choose(active);
@@ -117,22 +131,23 @@ function SongPicker({ songs, selected, onSelect }) {
   }
 
   return (
-    <div className="song-picker" ref={root}>
-      <button type="button" className="song-trigger" ref={trigger} role="combobox"
-        aria-label={"选择曲目，" + songs[selected].title} aria-expanded={open}
-        aria-controls="song-list" aria-haspopup="listbox"
-        aria-activedescendant={open ? "song-" + active : undefined}
+    <div className={"picker " + id + "-picker"} ref={root}>
+      <button type="button" className="picker-trigger" ref={trigger} role="combobox" disabled={disabled}
+        aria-label={label + "，" + items[selected].title} aria-expanded={open}
+        aria-controls={listId} aria-haspopup="listbox"
+        aria-activedescendant={open ? id + "-" + active : undefined}
         onKeyDown={handleKey} onBlur={() => setActive(null)}
         onClick={(event) => {
           event.currentTarget.focus({ preventScroll: true });
           setActive(open ? null : selected);
         }}>
-        {songs[selected].title}<ChevronsUpDown aria-hidden="true" />
+        {prefix && <span>{prefix}</span>}{items[selected].title}<ChevronsUpDown aria-hidden="true" />
       </button>
-      <ul id="song-list" role="listbox" aria-label="曲目" hidden={!open}
+      <ul id={listId} role="listbox" aria-label={label} hidden={!open}
+        style={{ "--columns": columns }}
         onMouseDown={(event) => event.preventDefault()}>
-        {songs.map(({ title }, index) => (
-          <li key={index} id={"song-" + index} role="option" aria-selected={selected === index}
+        {items.map(({ title }, index) => (
+          <li key={index} id={id + "-" + index} role="option" aria-selected={selected === index}
             data-active={active === index} onPointerMove={() => setActive(index)}
             onClick={() => choose(index)}>
             {title}{index === selected && <Check aria-hidden="true" />}
@@ -148,7 +163,10 @@ function ScorePanel({ player, startDemo, startPractice, windowError }) {
   const { mode, position, mistakes, message, tone } = activity;
   const strip = useRef(null);
 
-  const activeLyric = song.notes[position]?.lyricIndex;
+  const { cells, positions } = useMemo(() => scoreDisplay(song.notes), [song.notes]);
+  const cellIndex = positions[position]?.index ?? (position < 0 ? -1 : cells.length);
+  const currentNote = song.notes[position];
+  const activeLyric = cells[cellIndex]?.lyricIndex;
   const [stripWidth, setStripWidth] = useState(0);
   useLayoutEffect(() => {
     const observer = new ResizeObserver(([entry]) => setStripWidth(entry.contentRect.width));
@@ -159,7 +177,7 @@ function ScorePanel({ player, startDemo, startPractice, windowError }) {
   useLayoutEffect(() => {
     const scroller = strip.current;
     const row = scroller.firstElementChild;
-    const item = row.children[position];
+    const item = row.children[cellIndex];
     if (position < 0) {
       scroller.scrollLeft = 0;
       return;
@@ -186,7 +204,9 @@ function ScorePanel({ player, startDemo, startPractice, windowError }) {
       }
 
       // Use the note's absolute beat times, even when React commits a little late.
-      const { start, duration } = activity.timing;
+      const msPerBeat = activity.timing.duration / currentNote.beats;
+      const start = activity.timing.start - positions[position].offset * msPerBeat;
+      const duration = cells[cellIndex].beats * msPerBeat;
       function move(now) {
         const fraction = Math.min(1, Math.max(0, (now - start) / duration));
         scroller.scrollLeft = offset(from + (to - from) * fraction);
@@ -202,7 +222,7 @@ function ScorePanel({ player, startDemo, startPractice, windowError }) {
       reduced.removeEventListener("change", follow);
       cancelAnimationFrame(frame);
     };
-  }, [position, songIndex, mode, activity.timing, stripWidth]);
+  }, [position, songIndex, mode, activity.timing, stripWidth, currentNote, cells, cellIndex, positions]);
 
   return (
     <section id="score" className="panel score-panel" aria-labelledby="score-title">
@@ -213,18 +233,19 @@ function ScorePanel({ player, startDemo, startPractice, windowError }) {
         </div>
         <div className="score-picker">
           <span className="tempo">
-            {song.notation ? song.notation + " · 练习速度 " : song.equalBeats && "节选 · 等拍练习 · "}
-            {song.bpm} 拍/分
+            {song.notation && <>{song.notation} · {currentNote?.meter ?? song.meter}/4 · </>}
+            {song.excerpt && "节选 · "}{song.assumed && "练习速度 "}
+            {currentNote?.bpm ?? song.bpm} 拍/分
           </span>
-          <SongPicker songs={player.songs} selected={songIndex} onSelect={selectSong} />
+          <Picker id="song" label="选择曲目" items={player.songs} selected={songIndex} onSelect={selectSong} />
         </div>
       </div>
       <div className="score-strip" role="region" aria-label="简谱" tabIndex={0} ref={strip}>
         <ol className="score-notes">
-          {song.notes.map((event, index) => (
+          {cells.map((event, index) => (
             <ScoreNote key={index} event={event}
               lyricActive={activeLyric != null && activeLyric === event.lyricIndex} separated={event.startsBar && index > 0}
-              current={position === index} passed={position >= 0 && index < position} />
+              current={cellIndex === index} passed={index < cellIndex} />
           ))}
         </ol>
       </div>
@@ -287,9 +308,13 @@ function Reed({ index, label, sounding, target, rejected, press, release }) {
   );
 }
 
-function InstrumentPanel({ player }) {
+const tonics = ["C", "C♯ / D♭", "D", "D♯ / E♭", "E", "F", "F♯ / G♭", "G", "G♯ / A♭", "A", "A♯ / B♭", "B"]
+  .map(title => ({ title }));
+
+function InstrumentPanel({ player, free }) {
   const { activity, audio, heldKeys, song, tuning, effectiveTuning, shift, toggleHalf, press, release } = player;
   const target = activity.mode === "practice" ? song.notes[activity.position]?.key : null;
+  const indicators = tuning.mouse | (activity.mode === "demo" ? demoIndicators(song.notes[activity.position]) : 0);
   const shownTranspose = effectiveTuning.transpose + Number(effectiveTuning.halfStep);
   return (
     <section id="instrument" className="panel instrument-panel" aria-labelledby="instrument-title">
@@ -308,21 +333,25 @@ function InstrumentPanel({ player }) {
         ))}
       </div>
       <div className="instrument-footer">
-        <p className="key-help">按住鼠标<span>左键降调 · 中键半音 · 右键升调 · 中键＋右键升半调</span></p>
-        <fieldset className="tuning" disabled={activity.mode === "replay"} role="group" aria-label="音高控制">
+        {free && (
+          <Picker id="tonic" label="自由演奏主音" prefix="1 =" items={tonics} columns={3}
+            selected={player.tonic} onSelect={player.setTonic} disabled={activity.mode === "replay"} />
+        )}
+        <fieldset className="tuning" data-demo={activity.mode === "demo"}
+          disabled={activity.mode === "replay"} role="group" aria-label="音高控制">
           <button className="tune-button" type="button" disabled={tuning.transpose === -12}
-            data-held={Boolean(tuning.mouse & MOUSE.lower)} onClick={() => shift(-1)}>
+            data-held={Boolean(indicators & MOUSE.lower)} onClick={() => shift(-1)}>
             <Minus aria-hidden="true" />降调
           </button>
-          <output className="transpose" aria-label="总移调半音数">{shownTranspose > 0 ? "+" : ""}{shownTranspose}</output>
-          <button className="tune-button" type="button" disabled={tuning.transpose === 12}
-            data-held={Boolean(tuning.mouse & MOUSE.raise)} onClick={() => shift(1)}>
-            <Plus aria-hidden="true" />升调
-          </button>
           <button className="tune-button half-button" type="button" aria-pressed={tuning.halfStep}
-            data-held={Boolean(tuning.mouse & MOUSE.half)} onClick={toggleHalf}>
+            data-held={Boolean(indicators & MOUSE.half)} onClick={toggleHalf}>
             <Hash aria-hidden="true" />半音
           </button>
+          <button className="tune-button" type="button" disabled={tuning.transpose === 12}
+            data-held={Boolean(indicators & MOUSE.raise)} onClick={() => shift(1)}>
+            <Plus aria-hidden="true" />升调
+          </button>
+          <output className="transpose" aria-label="总移调半音数">{shownTranspose > 0 ? "+" : ""}{shownTranspose}</output>
         </fieldset>
       </div>
     </section>
@@ -382,8 +411,8 @@ function ResizeGrip({ reportWindowError }) {
 }
 
 function App() {
-  const player = useInstrument();
   const [section, setSection] = useState("instrument");
+  const player = useInstrument(section === "instrument");
   const [windowError, setWindowError] = useState(null);
 
   function reportWindowError(error) {
@@ -413,7 +442,7 @@ function App() {
           <ScorePanel player={player} windowError={windowError}
             startDemo={() => start(player.startDemo)} startPractice={() => start(player.startPractice)} />
         )}
-        <InstrumentPanel player={player} />
+        <InstrumentPanel player={player} free={section === "instrument"} />
       </main>
       <ResizeGrip reportWindowError={reportWindowError} />
     </div>

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Keyboard, Music2, Play, Square, Trash2 } from "lucide-react";
+import { Circle, Music2, Play, Square, Trash2 } from "lucide-react";
 
 function Timer({ started }) {
   const [seconds, setSeconds] = useState(0);
@@ -14,7 +14,7 @@ export function Recorder({ player, openScore, windowError }) {
   const { activity, takes, record, stop, replayTake, removeTake, storageError } = player;
   const recording = activity.mode === "record";
   const busy = activity.mode !== "idle";
-  const hint = busy ? activity.message : player.takeNotice || "按键保留多音与变调 · 曲谱按单声部整理";
+  const hint = busy ? activity.message : player.takeNotice;
   const [pending, setPending] = useState(null);
 
   return (
@@ -26,14 +26,9 @@ export function Recorder({ player, openScore, windowError }) {
               <Square aria-hidden="true" />{recording ? "停止并保存" : "停止回放"}
             </button>
           ) : (
-            <>
-              <button type="button" className="action" title="保留多键重叠、按住时长和变调" onClick={() => record("keys")}>
-                <Keyboard aria-hidden="true" />录制按键
-              </button>
-              <button type="button" className="action" title="按每分钟 120 拍整理为单声部简谱" onClick={() => record("score")}>
-                <Music2 aria-hidden="true" />录制曲谱
-              </button>
-            </>
+            <button type="button" className="action" title="保留原始演奏并生成曲谱" onClick={record}>
+              <Circle fill="currentColor" aria-hidden="true" />录制
+            </button>
           )}
         </div>
         {recording && <Timer started={activity.started} />}
@@ -53,10 +48,10 @@ export function Recorder({ player, openScore, windowError }) {
                 </>
               ) : (
                 <>
-                  {take.kind === "score" && <button type="button" className="action" disabled={busy}
-                    onClick={() => openScore(take)}><Music2 aria-hidden="true" />查看曲谱</button>}
+                  <button type="button" className="action" disabled={busy}
+                    onClick={() => openScore(take)}><Music2 aria-hidden="true" />查看曲谱</button>
                   <button type="button" className="action" disabled={busy} onClick={() => replayTake(take)}>
-                    <Play aria-hidden="true" />按键回放
+                    <Play aria-hidden="true" />回放
                   </button>
                   <button type="button" className="action" aria-label={"删除" + take.title}
                     disabled={busy} onClick={() => setPending(take.id)}><Trash2 aria-hidden="true" /></button>
