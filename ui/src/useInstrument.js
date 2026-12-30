@@ -4,6 +4,7 @@ import { createKeys } from "./keys.js";
 import { MOUSE, clampTranspose, effectiveTuning, mouseTuning, scoreTonic } from "./tuning.js";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { KEY_CODES, KEY_LABELS, SCORES } from "./scores.js";
+import { scoreChannel, songId } from "./scoreChannel.js";
 
 const invoke = window.__TAURI__?.core.invoke;
 const LIBRARY = "harmonica.takes.v1";
@@ -19,9 +20,10 @@ function loadTakes() {
 const INITIAL_ACTIVITY = {
   mode: "idle",
   position: -1,
+  timing: null,
   rejectedKey: null,
   mistakes: null,
-  message: "弧线下的音符共唱一个字",
+  message: "点击音符设置跟练起点",
   tone: "idle",
 };
 
@@ -33,6 +35,9 @@ function practiceKey(note) {
 export function useInstrument(free) {
   const [tonic, setTonic] = useState(0);
   const [songIndex, setSongIndex] = useState(0);
+  const [practiceStart, setPracticeStart] = useState(null);
+  const [channelName] = useState(() => "harmonica-" + crypto.randomUUID());
+  const channel = useRef(null);
   const [activity, setActivity] = useState(INITIAL_ACTIVITY);
   const [heldKeys, setHeldKeys] = useState([]);
   const [tuning, setTuning] = useState({ transpose: 0, halfStep: false, mouse: 0 });
@@ -54,6 +59,17 @@ export function useInstrument(free) {
     ...SCORES, ...takes.map(transcribe),
   ], [takes]);
   const song = songs[songIndex] ?? SCORES[0];
+
+  const receiveSelection = useEffectEvent(id => {
+    const index = songs.findIndex(item => songId(item) === id);
+    if (index >= 0) changeSong(index, true);
+  });
+  const publishLibrary = useEffectEvent(() => channel.current.publish(songIndex, takes));
+  useEffect(() => {
+    channel.current = scoreChannel(channelName, { select: receiveSelection, request: publishLibrary });
+    return () => channel.current.close();
+  }, [channelName]);
+  useEffect(() => { publishLibrary(); }, [takes]);
 
   function storeTakes(next) {
     setTakes(next);
@@ -87,6 +103,7 @@ export function useInstrument(free) {
     take.id = crypto.randomUUID();
     take.title = "录制 · " + new Date().toLocaleTimeString("zh-CN", { hour12: false });
     storeTakes([take, ...takes]);
+    setPracticeStart(null);
     setSongIndex(SCORES.length);
     setTakeNotice("已保存录制 · " + take.count + " 音");
     resetActivity();
@@ -94,8 +111,10 @@ export function useInstrument(free) {
 
   function removeTake(take) {
     const index = songs.findIndex(item => item.id === take.id);
-    if (index === songIndex) setSongIndex(0);
-    else if (index >= 0 && index < songIndex) setSongIndex(songIndex - 1);
+    if (index === songIndex) {
+      setSongIndex(0);
+      setPracticeStart(null);
+    } else if (index >= 0 && index < songIndex) setSongIndex(songIndex - 1);
     setTakeNotice("");
     storeTakes(takes.filter(item => item.id !== take.id));
     resetActivity();
@@ -172,10 +191,19 @@ export function useInstrument(free) {
     resetActivity({ message: "已停止" });
   }
 
-  function selectSong(index) {
-    resetActivity();
-    if (songs[index]?.id) updateTuning({ transpose: 0, halfStep: false, mouse: 0 });
+  function changeSong(index, remote = false) {
+    // A preview can change songs while the player is recording or replaying.
+    if (session.current.mode !== "record" && session.current.mode !== "replay") {
+      resetActivity();
+      if (songs[index].id && !(remote && free)) updateTuning({ transpose: 0, halfStep: false, mouse: 0 });
+    }
+    setPracticeStart(null);
     setSongIndex(index);
+  }
+
+  function selectSong(index) {
+    changeSong(index);
+    channel.current.select(songs[index]);
   }
 
   function startPlayback(events, follow) {
@@ -210,9 +238,14 @@ export function useInstrument(free) {
     }));
   }
 
+  function choosePracticeStart(position) {
+    resetActivity();
+    setPracticeStart(previous => previous === position ? null : position);
+  }
+
   function startPractice() {
     resetActivity({ mode: "practice", mistakes: 0 });
-    nextTarget(0);
+    nextTarget(practiceStart ?? 0);
   }
 
   function nextTarget(from, correct = false) {
@@ -279,6 +312,7 @@ export function useInstrument(free) {
 
   const keyDown = useEffectEvent((event) => {
     if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.target.closest?.("dialog")) return;
     if (event.code === "Escape" && event.target.closest?.('[role="combobox"][aria-expanded="true"]')) return;
     if (event.code === "Escape" && session.current.mode !== "idle") {
       stop();
@@ -349,6 +383,9 @@ export function useInstrument(free) {
     storageError,
     song,
     songIndex,
+    channelName,
+    practiceStart,
+    choosePracticeStart,
     tuning,
     effectiveTuning: effectiveTuning(tuning),
     press,

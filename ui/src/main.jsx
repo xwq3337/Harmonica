@@ -1,12 +1,12 @@
 import { Recorder } from "./Recorder.jsx";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { AudioLines, Download, Check, ChevronsUpDown, CircleDot, Hash, Minus, Music2, Play, Plus, Square, X } from "lucide-react";
-import { displayedOctave, KEY_LABELS, NUMERALS } from "./scores.js";
+import { AudioLines, Check, ChevronsUpDown, CircleDot, Hash, Minus, Music2, Play, Plus, Square, X } from "lucide-react";
+import { displayedOctave, keyName, meterLabel, KEY_LABELS, NUMERALS } from "./scores.js";
 import { demoIndicators, MOUSE } from "./tuning.js";
 import { useInstrument } from "./useInstrument.js";
-import { beatLabel, scoreDisplay } from "./scoreDisplay.js";
-import { scoreSvg } from "./scoreSvg.js";
+import { beatLabel, scoreCursor, scoreDisplay } from "./scoreDisplay.js";
+import { OpenScore, ScoreWindow } from "./ScoreWindow.jsx";
 import "./style.css";
 
 const nativeWindow = window.__TAURI__?.window.getCurrentWindow();
@@ -43,12 +43,13 @@ function Titlebar({ section, setSection, reportWindowError }) {
   );
 }
 
-const ScoreNote = React.memo(function ScoreNote({ lyricActive, event, separated, current, passed }) {
+const ScoreNote = React.memo(function ScoreNote({ lyricActive, event, separated, current, passed, start, tabbable }) {
   const { key, beats, accidental } = event;
   const octave = displayedOctave(event);
   const register = octave === 2 ? "高两个八度" : octave > 0 ? "高音" : octave < 0 ? "低音" : "";
   const alteration = accidental > 0 ? "升" : accidental < 0 ? "降" : "";
   const symbol = accidental > 0 ? "♯" : accidental < 0 ? "♭" : undefined;
+  const pitch = register + alteration + NUMERALS[key];
   const classes = [separated && "bar-start", key === null && "rest", passed && "passed"]
     .filter(Boolean).join(" ");
 
@@ -65,11 +66,17 @@ const ScoreNote = React.memo(function ScoreNote({ lyricActive, event, separated,
         data-double={octave === 2} data-accidental={symbol} data-octave={octave > 0 ? "high" : octave < 0 ? "low" : undefined}>
         {event.spoken ? "×" : key === null ? "0" : NUMERALS[key]}
       </span>
-      <span className="sr-only">{event.spoken ? "念白" : key === null ? "休止" : register + alteration + NUMERALS[key]}，{beats === 1/3 ? "三分之一" : beats} 拍</span>
+      <span className="sr-only">{event.spoken ? "念白" : key === null ? "休止" : pitch}，{beats === 1/3 ? "三分之一" : beats} 拍</span>
       <span className="note-lyric" data-active={lyricActive}>
         {event.extend ? <span className="sr-only">换音续唱{event.lyric}</span> : event.lyric}
       </span>
       {beats !== 1 && <span className="note-length" aria-hidden="true">{beatLabel(beats)}</span>}
+      {key !== null && !event.tied && (
+        <button type="button" className="practice-marker" data-position={event.position}
+          tabIndex={tabbable ? 0 : -1} aria-pressed={start}
+          aria-label={pitch + (event.lyric || "") + "，跟练起点"}
+          title={start ? "取消起点，从头跟练" : "设为跟练起点"} />
+      )}
     </li>
   );
 });
@@ -159,49 +166,40 @@ function Picker({ id, label, items, selected, onSelect, columns = 1, prefix, dis
   );
 }
 
-function ExportScore({ song }) {
-  const [status, setStatus] = useState("");
-  useEffect(() => {
-    if (!status) return;
-    const timer = setTimeout(() => setStatus(""), 4000);
-    return () => clearTimeout(timer);
-  }, [status]);
-  async function save() {
-    try {
-      const svg = scoreSvg(song);
-      if (window.__TAURI__) {
-        const file = await window.__TAURI__.core.invoke("save_score", { title: song.title, svg });
-        setStatus("已保存到下载文件夹 · " + file);
-      } else {
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
-        link.download = song.title + ".svg";
-        link.click();
-        setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-        setStatus("已请求下载简谱图");
-      }
-    } catch (error) {
-      setStatus("导出失败 · " + String(error));
-    }
-  }
+function ReferenceLyrics({ song }) {
+  const dialog = useRef(null);
   return (
-    <div className="score-export">
-      <button className="action" type="button" title="导出简谱图（SVG）" aria-label="导出简谱图" onClick={save}>
-        <Download aria-hidden="true" />
-      </button>
-      {status && <span role="status">{status}</span>}
-    </div>
+    <>
+      <button className="action" type="button" aria-haspopup="dialog"
+        onClick={() => dialog.current.showModal()}>歌词</button>
+      <dialog ref={dialog} className="reference-lyrics" aria-labelledby="lyrics-title"
+        closedby="any" onMouseDown={event => event.stopPropagation()}>
+        <div className="panel-header">
+          <h2 id="lyrics-title">{song.title} · 完整歌词</h2>
+          <button className="action" type="button" aria-label="关闭歌词" onClick={() => dialog.current.close()}>
+            <X aria-hidden="true" />
+          </button>
+        </div>
+        <p className="lyrics-hint">示范与跟练仅覆盖简谱节选，歌词按乐句配对。</p>
+        <div className="lyrics-text" tabIndex={0}>
+          {song.referenceLyrics.map((verse, index) => <p key={index}>{verse}</p>)}
+        </div>
+      </dialog>
+    </>
   );
 }
 
 function ScorePanel({ player, startDemo, startPractice, windowError }) {
-  const { activity, song, songIndex, selectSong, stop } = player;
+  const { activity, song, songIndex, selectSong, stop, practiceStart, choosePracticeStart } = player;
   const { mode, position, mistakes, message, tone } = activity;
   const strip = useRef(null);
 
-  const { cells, positions } = useMemo(() => scoreDisplay(song.notes), [song.notes]);
-  const cellIndex = positions[position]?.index ?? (position < 0 ? -1 : cells.length);
+  const display = useMemo(() => scoreDisplay(song.notes), [song.notes]);
+  const { cells, positions } = display;
+  const { startCell, cellIndex, scrollIndex } = scoreCursor(display, activity, practiceStart);
+  const tabCell = startCell ?? cells.findIndex(n => n.key !== null && !n.tied);
   const currentNote = song.notes[position];
+  const notation = currentNote && currentNote.tonic !== song.tonic ? keyName(currentNote.tonic) : song.notation;
   const activeLyric = cells[cellIndex]?.lyricIndex;
   const [stripWidth, setStripWidth] = useState(0);
   useLayoutEffect(() => {
@@ -213,8 +211,8 @@ function ScorePanel({ player, startDemo, startPractice, windowError }) {
   useLayoutEffect(() => {
     const scroller = strip.current;
     const row = scroller.firstElementChild;
-    const item = row.children[cellIndex];
-    if (position < 0) {
+    const item = row.children[scrollIndex];
+    if (scrollIndex < 0) {
       scroller.scrollLeft = 0;
       return;
     }
@@ -234,7 +232,7 @@ function ScorePanel({ player, startDemo, startPractice, windowError }) {
 
       if (reduced.matches && from - item.offsetWidth / 2 >= scroller.scrollLeft &&
           from + item.offsetWidth / 2 <= scroller.scrollLeft + width) return;
-      if (mode !== "demo" || reduced.matches) {
+      if (mode !== "demo" || !activity.timing || !currentNote || reduced.matches) {
         scroller.scrollTo({ left: offset(from), behavior: reduced.matches ? "auto" : "smooth" });
         return;
       }
@@ -258,7 +256,16 @@ function ScorePanel({ player, startDemo, startPractice, windowError }) {
       reduced.removeEventListener("change", follow);
       cancelAnimationFrame(frame);
     };
-  }, [position, songIndex, mode, activity.timing, stripWidth, currentNote, cells, cellIndex, positions]);
+  }, [position, songIndex, mode, activity.timing, stripWidth, currentNote, cells, cellIndex, positions, scrollIndex]);
+
+  function moveMarkerFocus(event) {
+    if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+    const buttons = event.currentTarget.querySelectorAll(".practice-marker");
+    const index = Array.prototype.indexOf.call(buttons, event.target);
+    if (index < 0) return;
+    event.preventDefault();
+    buttons[index + (event.key === "ArrowLeft" ? -1 : 1)]?.focus();
+  }
 
   return (
     <section id="score" className="panel score-panel" aria-labelledby="score-title">
@@ -269,18 +276,23 @@ function ScorePanel({ player, startDemo, startPractice, windowError }) {
         </div>
         <div className="score-picker">
           <span className="tempo">
-            {song.notation && <>{song.notation} · {currentNote?.meter ?? song.meter}/4 · </>}
+            {song.notation && <>{notation} · {meterLabel(currentNote ?? song)} · </>}
             {song.excerpt && "节选 · "}{song.assumed && "练习速度 "}
             {currentNote?.bpm ?? song.bpm} 拍/分
           </span>
           <Picker id="song" label="选择曲目" items={player.songs} selected={songIndex} onSelect={selectSong} />
-          <ExportScore key={songIndex} song={song} />
+          {song.referenceLyrics && <ReferenceLyrics song={song} />}
+          <OpenScore key={songIndex} title={song.title} index={songIndex} takes={player.takes} channelName={player.channelName} />
         </div>
       </div>
       <div className="score-strip" role="region" aria-label="简谱" tabIndex={0} ref={strip}>
-        <ol className="score-notes">
+        <ol className="score-notes" onKeyDown={moveMarkerFocus} onClick={event => {
+          const button = event.target.closest("li")?.querySelector(".practice-marker");
+          if (button) choosePracticeStart(Number(button.dataset.position));
+        }}>
           {cells.map((event, index) => (
             <ScoreNote key={index} event={event}
+              start={index === startCell} tabbable={index === tabCell}
               lyricActive={activeLyric != null && activeLyric === event.lyricIndex} separated={event.startsBar && index > 0}
               current={cellIndex === index} passed={index < cellIndex} />
           ))}
@@ -302,7 +314,12 @@ function ScorePanel({ player, startDemo, startPractice, windowError }) {
           </button>
         </div>
         <div className="practice-status" role="status">
-          <span className="status-message" data-tone={windowError ? "error" : tone}>{windowError ?? message}</span>
+          <span className="status-message" data-tone={windowError ? "error" : tone}>
+            {windowError ?? (startCell != null && mode === "idle" && position < 0 ? "已设置跟练起点" : message)}
+          </span>
+          {startCell != null && mode === "idle" && (
+            <button type="button" className="reset-start" onClick={() => choosePracticeStart(null)}>恢复从头</button>
+          )}
           {mistakes !== null && <span className="mistakes">失误 {mistakes} 次</span>}
         </div>
       </div>
@@ -486,4 +503,6 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")).render(<App />);
+const isPreview = nativeWindow ? nativeWindow.label.startsWith("score-") : window.location.search === "?score";
+if (isPreview) document.documentElement.classList.add("score-overlay");
+createRoot(document.getElementById("root")).render(isPreview ? <ScoreWindow nativeWindow={nativeWindow} /> : <App />);

@@ -1,7 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SCORES, readSheet } from "../src/scores.js";
-import { scoreSvg } from "../src/scoreSvg.js";
+import { overlaySvg, scoreSvg } from "../src/scoreSvg.js";
+
+test("浮窗只移除白底，下载版保留白底和全部谱面标记", () => {
+  const svg = scoreSvg(SCORES[0]);
+  const overlay = overlaySvg(svg);
+  assert.match(svg, /<rect [^>]+fill="white"/);
+  assert.doesNotMatch(overlay, /<rect/);
+  assert.equal(overlay, svg.replace(/<rect [^>]+\/>/, ""));
+});
 
 test("每首内置简谱均可导出，不改变演奏数据", () => {
   for (const song of SCORES) {
@@ -12,6 +20,14 @@ test("每首内置简谱均可导出，不改变演奏数据", () => {
     assert.equal(JSON.stringify(song.notes), before);
     assert.equal((svg.match(/font-size="32"/g) ?? []).length, song.notes.filter(n => !n.grace).length);
   }
+});
+
+test("同桌的你导出保留 6/8 拍、四分音符速度和转调", () => {
+  const svg = scoreSvg(SCORES.find(song => song.title === "同桌的你"));
+  assert.match(svg, /1=D\s+6\/8/);
+  assert.match(svg, /♩ = 105/);
+  assert.match(svg, /1=E/);
+  assert.doesNotMatch(svg, /6\/4/);
 });
 
 test("导出时还原倚音、续唱、临时记号并转义标题", () => {

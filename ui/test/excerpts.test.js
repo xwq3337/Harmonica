@@ -33,6 +33,15 @@ const expected = {
   爱我还是他: [68, -1, "54331754356507", 264],
   你不知道的事: [72, 1, "35153515461646", 388],
   心中的日月: [76, 3, "00532053205322", 192],
+  今天你要嫁给我: [72, -3, "333323213333333333452211600", 284],
+  雨天: [85, -12, "0112354331012311005614", 68],
+  青花瓷: [54, -3, "000565323216623215523", 212],
+  浏阳河: [76, -6, "5616533565111256532312165", 124],
+  红豆: [64, 0, "3522521106716552533", 226],
+  凉凉: [72, 5, "11171711117127777676777767656", 328],
+  同桌的你: [105, 2, "5553457655234444112255553457", 297],
+  新闻联播片头曲: [60, -7, "111111051531515763", 32],
+  北京欢迎你: [80, 2, "35323233261322216123532", 344],
 };
 
 const find = title => SCORES.find(song => song.title === title);
@@ -58,6 +67,148 @@ test("全部简谱均已载入，保留分段顺序、反复和结束句", () =>
   assert.equal(lyrics("落叶归根").split("举头望无尽灰云").length - 1, 2);
   assert.equal(find("月亮代表我的心").assumed, true);
   assert.equal(find("爱错").assumed, true);
+});
+
+test("新闻联播片头曲按首小节速度演奏，开头重复音分开起奏", () => {
+  const { notes, notation } = find("新闻联播片头曲");
+  assert.equal(notation, "1=F");
+  assert.equal(notes.filter(n => n.startsBar).length, 8);
+  assert.ok(notes.every(n => !n.lyric && !n.tied));
+  assert.deepEqual(notes.slice(0, 6).map(displayedOctave), [1, 1, 1, 1, 1, 2]);
+  assert.equal(notes[5].beats, 2);
+  assert.equal(notes[6].key, null);
+  assert.equal(notes[6].beats, 0.5);
+  assert.equal(notes.at(-1).beats, 4);
+});
+
+test("北京欢迎你保留跨页延音，反复后按 D.S. 返回并进入琶音尾声", () => {
+  const { notes, notation } = find("北京欢迎你");
+  assert.equal(notation, "1=D");
+  const bars = [];
+  for (const note of notes) {
+    if (note.startsBar) bars.push([]);
+    bars.at(-1).push(note);
+  }
+  assert.equal(bars.length, 86);
+  assert.ok(notes.every(n => !n.lyric));
+  assert.ok(bars[20][0].tied && bars[40][0].tied);
+  assert.equal(displayedOctave(bars[34][10]), 2);
+  assert.deepEqual(bars.slice(45, 52), bars.slice(37, 44));
+  assert.deepEqual(bars[44].map(n => n.key), [7, 2, 4]);
+  assert.deepEqual(bars[52].map(n => n.key), [7, null]);
+  assert.deepEqual(bars.slice(53, 85), bars.slice(12, 44));
+  assert.equal(notes.filter(n => n.accidental === 1).length, 5);
+  assert.equal(bars.at(-1).filter(n => n.grace).length, 3);
+  assert.equal(notes.at(-1).writtenBeats, 4);
+});
+
+test("凉凉按 A B c1 A B B c2 展开，末字跨两小节只按一次", () => {
+  const song = find("凉凉");
+  const text = lyrics(song.title);
+  const bars = song.notes.filter(n => n.startsBar);
+  assert.equal(song.notation, "1=F");
+  assert.equal(bars.length, 82);
+  assert.deepEqual([0, 14, 30, 33, 47, 63, 79].map(i => bars[i].lyric),
+    ["入", "凉", "还", "也", "凉", "凉", "吾"]);
+  assert.equal(text.match(/凉凉夜色为你思念成河/g).length, 2);
+  assert.match(text, /前生的恨还有几分前生的恨也曾.*凉凉三生三世.*吾生愿牵尘$/);
+  assert.deepEqual(song.notes.slice(-2).map(n => [n.lyric, n.beats, n.tied]),
+    [["尘", 4, false], ["尘", 4, true]]);
+});
+
+test("同桌的你按 D.C. 和 D.S. 反复，尾声从 D 转 E", () => {
+  const song = find("同桌的你");
+  const bars = song.notes.filter(n => n.startsBar);
+  assert.equal(bars.length, 99);
+  assert.equal(song.meter, 6);
+  assert.equal(song.denominator, 8);
+  assert.deepEqual([0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80].map(i => bars[i].lyric),
+    ["", "明", "老", "谁", "", "你", "那", "谁", "从", "谁", "啦"]);
+  assert.equal(song.notes.filter(n => n.grace).length, 5);
+  assert.deepEqual(song.notes.filter(n => n.lyric === "遥").map(n => n.beats), [0.25, 0.25]);
+  assert.equal(song.notes.filter(n => n.accidental === 1).length, 1);
+  assert.equal(bars.findIndex(n => n.tonic === 4), 90);
+  assert.ok(bars.slice(90).every(n => n.tonic === 4));
+  assert.match(lyrics(song.title), /谁看了你的日记.*谁遇到多愁善感.*谁把它丢在风里从前.*嫁衣啦{10}$/);
+});
+
+test("6/8 按四分音符时值校验，可在曲中换拍和变速", () => {
+  const sheet = { title: "测试", key: "C", tonic: 0, bpm: 90, meter: 6, denominator: 8 };
+  assert.throws(() => readSheet({ ...sheet, music: "1 2 3 4 5 6" }), /第1小节/);
+  const { notes } = readSheet({ ...sheet, music: "123:222 456:222\n2/4\n1-\n6/8=105\n2. 3." });
+  assert.deepEqual(notes.filter(n => n.startsBar).map(n => [n.meter, n.denominator, n.bpm]),
+    [[6, 8, 90], [2, 4, 90], [6, 8, 105]]);
+});
+
+test("青花瓷按反复记号换词，第二结尾再接一次副歌和尾奏", () => {
+  const { notes } = find("青花瓷");
+  const text = lyrics("青花瓷");
+  assert.equal(notes.filter(n => n.startsBar).length, 53);
+  assert.deepEqual(notes.slice(2, 5).map(n => n.beats), [0.75, 0.125, 0.125]);
+  assert.deepEqual(notes.filter(n => n.grace).map(n => n.lyric), ["香", "在"]);
+  assert.match(text, /^素胚勾勒.*笑意色白花青.*笑意天青色.*眼带笑意$/);
+  assert.equal(text.match(/天青色等烟雨/g).length, 6);
+  assert.ok(notes.slice(-4).every(n => n.key === null && n.beats === 1));
+});
+
+test("浏阳河第三遍同字同音重新起音，末句换高音后跨小节延长", () => {
+  const { notes, meter, notation } = find("浏阳河");
+  assert.equal(notation, "1=♯F");
+  assert.equal(meter, 2);
+  assert.equal(notes.filter(n => n.startsBar).length, 62);
+  assert.equal(notes.filter(n => n.grace).length, 9);
+  assert.match(lyrics("浏阳河"), /几十里.*五十里.*毛主席像太阳.*万年长.*万年长啊依呀依子哟$/);
+  const repeated = notes.filter(n => n.lyric === "万").slice(0, 3);
+  assert.deepEqual(repeated.map(n => n.extend), [false, true, true]);
+  assert.ok(repeated.every(n => n.key === 0 && !n.tied));
+  assert.deepEqual(notes.slice(-7, -3).map(displayedOctave), [1, 1, 1, 0]);
+  assert.ok(notes.at(-2).tied);
+  assert.equal(notes.at(-1).key, null);
+});
+
+test("红豆两段主歌后经两拍过门回到副歌，跳转至尾声", () => {
+  const { notes, assumed } = find("红豆");
+  const text = lyrics("红豆");
+  assert.ok(assumed);
+  assert.match(text, /^还没好好的感受雪花.*长流还没为你把红豆.*长流有时候.*细水长流$/);
+  assert.equal(text.match(/我会相信/g).length, 3);
+  assert.equal(notes.filter(n => n.startsBar).length, 57);
+  assert.equal(notes.filter(n => n.beats === 1/3).length, 18);
+  assert.deepEqual(notes.filter(n => n.meter === 2).map(n => n.beats), [1, 0.5, 0.25, 0.25]);
+  assert.equal(notes.at(-1).beats, 4);
+  assert.equal(displayedOctave(notes.at(-1)), 1);
+});
+
+test("雨天按 17 小节上声部跟练，完整歌词仅前两段配谱", () => {
+  const { notes, excerpt, referenceLyrics } = find("雨天");
+  assert.equal(excerpt, true);
+  assert.equal(notes.filter(n => n.startsBar).length, 17);
+  assert.equal(notes.filter(n => n.tied).length, 20);
+  assert.equal(Math.max(...notes.map(displayedOctave)), 2);
+  assert.deepEqual(notes.slice(-4).map(n => n.beats), [1/3, 1/3, 1/3, 4]);
+  assert.equal(referenceLyrics.join("\n").split("\n").length, 31);
+  assert.equal(lyrics("雨天"), referenceLyrics.slice(0, 2).join("").replace(/\s/g, ""));
+  assert.ok(referenceLyrics.at(-1).endsWith("如此坚决 你却越来越远"));
+});
+
+test("今天你要嫁给我按谱面顺序切换声部，保留倚音、附点和末尾连音", () => {
+  const song = find("今天你要嫁给我");
+  assert.equal(song.notation, "1=A");
+  const bars = [];
+  for (const n of song.notes) {
+    if (n.startsBar) bars.push([]);
+    bars.at(-1).push(n);
+  }
+  assert.equal(bars.length, 71);
+  assert.ok(bars.every(bar => bar.reduce((sum, n) => sum + n.beats, 0) === 4));
+  assert.deepEqual(bars[0].map(n => n.beats), [0.5, 0.5, 0.5, 0.5, 0.25, 0.75, 0.5, 0.5]);
+  assert.match(lyrics(song.title), /^春暖的花开.*春暖的花香.*幸福的生活.*好吗夏日的热情.*冬天的忧伤.*安定的生活.*白首.*嫁给我$/);
+  assert.deepEqual([bars[15], bars[39]].map(bar => bar[3].key), [2, 4]);
+  assert.deepEqual(song.notes.filter(n => n.grace).map(n => n.key), [1, 3, 1]);
+  assert.equal(bars[56][0].key, null);
+  assert.equal(bars[56][0].beats, 1.5);
+  assert.equal(song.notes.at(-1).tied, true);
+  assert.equal(song.notes.at(-1).lyric, "我");
 });
 
 test("爱的就是你展开反复、D.S. 和三个结尾", () => {

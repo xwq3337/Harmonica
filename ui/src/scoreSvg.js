@@ -1,12 +1,17 @@
-import { displayedOctave, NUMERALS } from "./scores.js";
+import { displayedOctave, keyName, meterLabel, NUMERALS } from "./scores.js";
 
 const escapeXml = value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 const pitch = n => n.spoken ? "×" : n.key === null ? "0" : NUMERALS[n.key];
 const sign = n => n.accidental > 0 ? "♯" : n.accidental < 0 ? "♭" : "";
-const keyName = n => "1=" + ["C","♭D","D","♭E","E","F","♯F","G","♭A","A","♭B","B"][(n + 120) % 12];
 const margin = 64;
 const width = 1200;
 const space = width - 2 * margin;
+const paper = '<rect width="100%" height="100%" fill="white"/>';
+
+// The overlay supplies translucent paper. Keep the downloaded SVG opaque.
+export function overlaySvg(svg) {
+  return svg.replace(paper, "");
+}
 
 // Restore grace notes to their written size and duration. Playback borrows time
 // from the main note, which should still carry the syllable in print.
@@ -20,7 +25,9 @@ function measures(song) {
     const note = song.notes[i];
     const changes = [];
     if (previous && previous.tonic !== note.tonic && note.tonic != null) changes.push(keyName(note.tonic));
-    if (previous && previous.meter !== note.meter) changes.push(note.meter + "/4");
+    if (previous && (previous.meter !== note.meter || previous.denominator !== note.denominator)) {
+      changes.push(meterLabel(note));
+    }
     if (previous && previous.bpm !== note.bpm) changes.push("♩=" + note.bpm);
     previous = note;
     if (!bar || first.startsBar || (!song.meter && beat >= 4)) {
@@ -55,7 +62,7 @@ export function scoreSvg(song) {
   const height = 218 + rows.length * 142;
   const svg = [
     '<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="' + height + '" viewBox="0 0 1200 ' + height + '">',
-    '<title>' + escapeXml(song.title) + '</title><rect width="100%" height="100%" fill="white"/>',
+    '<title>' + escapeXml(song.title) + '</title>' + paper,
     '<g fill="#14243b" font-family="Arial, PingFang SC, Microsoft YaHei, sans-serif" text-anchor="middle">',
   ];
   function text(x, y, value, size = 20, weight = 400, color = "#14243b", anchor = "middle") {
@@ -68,7 +75,7 @@ export function scoreSvg(song) {
   const line = (x,y,a,b,w,c) => path("M"+x+" "+y+"L"+a+" "+b,w,c);
   const blue = "#426381";
   text(600, 76, song.title, 42, 700);
-  text(margin, 128, (song.notation ?? keyName(song.notes[0]?.tonic ?? 0)) + "　" + (song.meter ?? 4) + "/4", 23, 600, blue, "start");
+  text(margin, 128, (song.notation ?? keyName(song.notes[0]?.tonic ?? 0)) + "　" + meterLabel(song), 23, 600, blue, "start");
   text(width-margin, 128, (song.assumed ? "练习速度  " : "") + "♩ = " + song.bpm, 22, 500, blue, "end");
   line(margin, 150, width-margin, 150, 2, "#d4dfe8");
 
@@ -111,8 +118,11 @@ export function scoreSvg(song) {
         if (dotted) text(x+15,y-2,"·",30,700);
         if (beats > 5 || (beats > 1 && !dotted && !Number.isInteger(beats))) text(x,y+25,beats+"拍",14,400,blue);
         const beams = triplet ? 1 : Math.max(0, Math.round(-Math.log2(dotted ? beats/1.5 : beats)));
+        // In 6/8 each beam group spans three eighths.
+        const group = note.meter === 6 && note.denominator === 8 ? 1.5 : 1;
+        const startsGroup = Math.abs(beat / group - Math.round(beat / group)) < 1e-7;
         for (let k=0; k<beams; k++) {
-          const connect = last?.bar === bar && last.beams > k && Math.abs(beat-Math.round(beat)) > 1e-7;
+          const connect = last?.bar === bar && last.beams > k && !startsGroup;
           line(connect ? last.x : x-11,y+6+k*5,x+11,y+6+k*5,2);
         }
         if (item.join && last) {

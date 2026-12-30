@@ -25,10 +25,27 @@ import susan from "./sheets/susan.js";
 import choice from "./sheets/choice.js";
 import unknown from "./sheets/unknown.js";
 import sunMoon from "./sheets/sunMoon.js";
+import marryMe from "./sheets/marryMe.js";
+import rain from "./sheets/rain.js";
+import porcelain from "./sheets/porcelain.js";
+import liuyang from "./sheets/liuyang.js";
+import redBean from "./sheets/redBean.js";
+import liangLiang from "./sheets/liangLiang.js";
+import deskmate from "./sheets/deskmate.js";
+import news from "./sheets/news.js";
+import beijing from "./sheets/beijing.js";
 
 export const KEY_CODES = ["KeyZ", "KeyX", "KeyC", "KeyV", "KeyB", "KeyN", "KeyM", "Comma"];
 export const KEY_LABELS = ["Z", "X", "C", "V", "B", "N", "M", ","];
 export const NUMERALS = ["1", "2", "3", "4", "5", "6", "7", "1"];
+
+export function keyName(tonic) {
+  return "1=" + ["C", "♭D", "D", "♭E", "E", "F", "♯F", "G", "♭A", "A", "♭B", "B"][(tonic + 120) % 12];
+}
+
+export function meterLabel({ meter = 4, denominator = 4 }) {
+  return meter + "/" + denominator;
+}
 
 export function score(title, bpm, lyrics, bars) {
   const syllables = Array.from(lyrics ?? "");
@@ -71,14 +88,15 @@ export function displayedOctave({ key, octave }) {
 // Each group is one beat, subdivided as 4, 2+2, 2+1+1 or 1+1+1+1
 // sixteenths. :31 is dotted, :t is a triplet, h is a 32nd, q a dotted 16th.
 // - adds a beat, . adds half.
-// ~ continues a syllable (same pitch = tie). ! marks a partial measure.
+// ~ continues a syllable (same pitch = tie). + repeats the attack on the same syllable.
+// ! marks a partial measure.
 // (23)1 plays two grace notes within the written duration of 1.
 // A line without | is instrumental. * marks an instrumental group in a vocal bar.
 // @ changes the tonic in semitones from C4.
 function group(text, lyricless, tonic) {
   const [symbols, rhythm] = text.split(":");
   const pitches = symbols.replace(/[-.]+$/, "");
-  const tokens = pitches.match(/~?(?:\((?:[#b]?_?[1-7A-N])+\))?[#b]?_?[0-7A-NX]/g);
+  const tokens = pitches.match(/(?:\+|~?(?:\((?:[#b]?_?[1-7A-N])+\))?)[#b]?_?[0-7A-NX]/g);
   if (!tokens || tokens.join("") !== pitches) throw new Error("无效简谱 " + text);
   const units = rhythm === "t" ? [4/3, 4/3, 4/3] :
     Array.from(rhythm ?? ["", "4", "22", "211", "1111"][tokens.length] ?? "",
@@ -94,7 +112,7 @@ function group(text, lyricless, tonic) {
     return {
       key, octave, tonic, lyricless, beats,
       accidental: Number(token.includes("#")) - Number(token.includes("b")),
-      extend: !lyricless && continuation,
+      extend: !lyricless && (continuation || token.startsWith("+")),
       continuation,
     };
   }
@@ -115,19 +133,21 @@ function group(text, lyricless, tonic) {
   });
 }
 
-export function readSheet({ title, bpm, tonic, key, meter = 4, music, assumed = false, excerpt = false }) {
+export function readSheet({ title, bpm, tonic, key, meter = 4, denominator = 4, music, assumed = false, excerpt = false, referenceLyrics }) {
   let shift = tonic;
-  let barBeats = meter;
+  let numerator = meter;
+  let unit = denominator;
   let tempo = bpm;
   const bars = [];
   const words = [];
   for (const raw of music.trim().split(/\n/)) {
     const line = raw.trim();
     if (!line) continue;
-    const change = line.match(/^([1-9])\/4(?:=([1-9]\d*))?$/);
+    const change = line.match(/^([1-9])\/([48])(?:=([1-9]\d*))?$/);
     if (change) {
-      barBeats = Number(change[1]);
-      if (change[2]) tempo = Number(change[2]);
+      numerator = Number(change[1]);
+      unit = Number(change[2]);
+      if (change[3]) tempo = Number(change[3]);
       continue;
     }
     if (line.startsWith("@")) {
@@ -143,12 +163,14 @@ export function readSheet({ title, bpm, tonic, key, meter = 4, music, assumed = 
     const length = events.reduce((sum, n) => sum + n.beats, 0);
     const syllables = events.filter(n => (n.key !== null || n.spoken) && !n.extend && !n.lyricless).length;
     const lineWords = lyrics?.match(/[A-Za-z]+|\S/gu) ?? [];
-    if ((!partial && Math.abs(length - barBeats) > 1e-8) || syllables !== lineWords.length) {
+    // Playback and tempo always use quarter notes, so a 6/8 bar spans three units.
+    if ((!partial && Math.abs(length - numerator * 4 / unit) > 1e-8) || syllables !== lineWords.length) {
       throw new Error(title + " 第" + (bars.length + 1) + "小节 " + line + "（" + length + "拍，" + syllables + "字）");
     }
     for (const event of events) {
       event.bpm = tempo;
-      event.meter = barBeats;
+      event.meter = numerator;
+      event.denominator = unit;
     }
     words.push(...lineWords);
     bars.push(events);
@@ -160,12 +182,13 @@ export function readSheet({ title, bpm, tonic, key, meter = 4, music, assumed = 
       previous.accidental === note.accidental && previous.tonic === note.tonic;
     previous = note;
   }
-  return { ...song, tonic, meter, assumed, excerpt, notation: "1=" + key };
+  return { ...song, tonic, meter, denominator, assumed, excerpt, referenceLyrics, notation: "1=" + key };
 }
 
 export const SCORES = [
   snow, meet, orchid, legend, sea, inn, sad, anthem, later,
   march, moon, wrong, world, night, leaves, lalaland,
   lifetime, springFestival, regret, lawrence, love, tears, farewell,
-  susan, choice, unknown, sunMoon,
+  susan, choice, unknown, sunMoon, marryMe, rain, porcelain, liuyang, redBean,
+  liangLiang, deskmate, news, beijing,
 ].map(readSheet);
