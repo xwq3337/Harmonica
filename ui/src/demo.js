@@ -1,7 +1,7 @@
 const durationMs = (note, song) => note.beats * 60_000 / (note.bpm ?? song.bpm);
 
-// Send the complete performance once. WebView timers may be throttled when hidden.
-export function scoreEvents(song) {
+// Send the remaining performance once, timed from the selected note.
+export function scoreEvents(song, from = 0) {
   const events = [];
   let at = 0;
   let active = null;
@@ -9,7 +9,8 @@ export function scoreEvents(song) {
     if (active !== null) events.push({ at, name: "release_note", payload: { key: active } });
     active = null;
   }
-  for (const note of song.notes) {
+  for (let index = from; index < song.notes.length; index++) {
+    const note = song.notes[index];
     if (note.key === null) lift();
     else if (!note.tied || active === null) {
       const { key, accidental = 0, octave = 0, tonic = song.tonic ?? 0 } = note;
@@ -25,9 +26,9 @@ export function scoreEvents(song) {
 
 // Follow the same boundaries for the keyboard and score. Late frames skip
 // straight to the current note without sending any sound commands.
-export function playScore(song, { press, release, highlight, finish }, clock = globalThis) {
+export function playScore(song, { from = 0, press, release, highlight, finish }, clock = globalThis) {
   const origin = clock.performance.now();
-  let index = 0;
+  let index = from;
   let elapsed = 0;
   let timer;
   let pressed = false;

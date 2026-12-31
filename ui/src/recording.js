@@ -1,4 +1,5 @@
-const STEPS = [0, 2, 4, 5, 7, 9, 11, 12];
+import { STEPS, spellPitch } from "./tuning.js";
+
 const QUARTER_BEAT_MS = 125; // 120 bpm, quantized to sixteenth notes
 
 export function beginTake(tuning, now = performance.now()) {
@@ -64,14 +65,8 @@ export function transcribe(take) {
       const pitch = STEPS[payload.key] + shift + root;
       // Keep the written pitch within the keyboard's register at extreme shifts.
       const tonic = pitch - root < -12 ? root - 12 : pitch - root > 35 ? 11 : root;
-      const relative = pitch - tonic;
-      // Use the comma key for high 1 (and its sharp), just as printed scores do.
-      const useComma = relative >= 12 && relative % 12 < 2;
-      const octave = Math.min(2, Math.floor(relative / 12) - Number(useComma));
-      const degree = pitch - tonic - octave * 12;
-      const key = STEPS.findLastIndex((step) => step <= degree);
       sourceKey = payload.key;
-      current = { key, octave, tonic, accidental: degree - STEPS[key] };
+      current = { ...spellPitch(pitch - tonic), tonic };
       notes.push(current);
     } else if (name === "release_note" && current && sourceKey === payload.key) {
       lift(at);

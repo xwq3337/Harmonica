@@ -34,6 +34,7 @@ import liangLiang from "./sheets/liangLiang.js";
 import deskmate from "./sheets/deskmate.js";
 import news from "./sheets/news.js";
 import beijing from "./sheets/beijing.js";
+import appearAndLeave from "./sheets/appearAndLeave.js";
 
 export const KEY_CODES = ["KeyZ", "KeyX", "KeyC", "KeyV", "KeyB", "KeyN", "KeyM", "Comma"];
 export const KEY_LABELS = ["Z", "X", "C", "V", "B", "N", "M", ","];
@@ -190,5 +191,5 @@ export const SCORES = [
   march, moon, wrong, world, night, leaves, lalaland,
   lifetime, springFestival, regret, lawrence, love, tears, farewell,
   susan, choice, unknown, sunMoon, marryMe, rain, porcelain, liuyang, redBean,
-  liangLiang, deskmate, news, beijing,
+  liangLiang, deskmate, news, beijing, appearAndLeave,
 ].map(readSheet);

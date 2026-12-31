@@ -18,8 +18,30 @@ function setup(t) {
     highlight(position) { events.push(["step", position]); },
     finish() { events.push(["end"]); },
   };
-  return { events, run: (song) => playScore(song, handlers, clock), tick: (ms) => t.mock.timers.tick(ms) };
+  return { events, run: (song, from) => playScore(song, { ...handlers, from }, clock), tick: (ms) => t.mock.timers.tick(ms) };
 }
+
+test("示范从起点立即发声，高亮沿用原谱位置，延音与休止同步", t => {
+  const { events, run, tick } = setup(t);
+  const pitch = { key: 3, accidental: 1, octave: -1, tonic: 5 };
+  const note = { ...pitch, beats: 1, bpm: 120 };
+  const song = { bpm: 60, notes: [
+    { key: 0, beats: 2 }, { key: null, beats: 1 }, note,
+    { ...note, tied: true }, { key: null, beats: 1 },
+  ] };
+  assert.deepEqual(scoreEvents(song, 2), [
+    { at: 0, name: "start_note", payload: pitch },
+    { at: 1000, name: "release_note", payload: { key: 3 } },
+  ]);
+  run(song, 2);
+  assert.deepEqual(events, [["down", 3, 1, -1], ["step", 2]]);
+  tick(500);
+  assert.deepEqual(events.slice(2), [["step", 3]]);
+  tick(500);
+  assert.deepEqual(events.slice(3), [["up", 3], ["step", 4]]);
+  tick(1000);
+  assert.deepEqual(events.at(-1), ["end"]);
+});
 
 test("桌面后台演奏与前台逐音换键一致，休止和最后一音松键，连音不重按", () => {
   for (const song of SCORES) {
@@ -101,7 +123,7 @@ test("内置曲目逐字对齐，续音沿用前一个字，休止处留空", ()
       const hasLyric = (note.key !== null || note.spoken) && !note.lyricless;
       if (hasLyric && !note.extend) cursor++;
       assert.equal(note.lyricIndex, hasLyric ? cursor : null);
-      if (hasLyric) assert.match(note.lyric, /^(?:\p{Script=Han}|YE|WO|HO|oh|Oh|Su|san|Yeah|Sam)$/u);
+      if (hasLyric) assert.match(note.lyric, /^(?:\p{Script=Han}|YE|WO|HO|oh|Oh|Su|san|Yeah|Sam|hu)$/u);
       else assert.equal(note.lyric, "");
     }
   }

@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, BookOpen, Contrast, Download, Minus, Pin, X } from "lucide-react";
-import { SCORES } from "./scores.js";
+import { ArrowLeft, ArrowRight, BookOpen, ChevronDown, Contrast, Download, Minus, Pin, X } from "lucide-react";
+import { keyName, SCORES } from "./scores.js";
 import { transcribe } from "./recording.js";
 import { overlaySvg, scoreSvg } from "./scoreSvg.js";
 import { scoreChannel, songId } from "./scoreChannel.js";
+import { transposeScore } from "./transpose.js";
 
 const invoke = window.__TAURI__?.core.invoke;
 const previewKey = "harmonica.scorePreview";
@@ -20,13 +21,13 @@ function useNotice() {
   return [notice, setNotice];
 }
 
-export function OpenScore({ title, index, takes, channelName }) {
+export function OpenScore({ title, index, takes, channelName, targetTonic }) {
   const [notice, setNotice] = useNotice();
   const [opening, setOpening] = useState(false);
   async function open() {
     setOpening(true);
     try {
-      const snapshot = JSON.stringify({ index, takes, channelName });
+      const snapshot = JSON.stringify({ index, takes, channelName, targetTonic });
       if (invoke) {
         await invoke("open_score", { title, snapshot });
       } else {
@@ -56,10 +57,25 @@ export function OpenScore({ title, index, takes, channelName }) {
   );
 }
 
-function buildLibrary({ index, takes }) {
+function buildLibrary({ index, takes, targetTonic = null }) {
   const songs = [...SCORES, ...takes.map(transcribe)];
   if (!songs[index]) throw new Error("找不到当前乐谱");
-  return { songs, index };
+  return { songs, index, targetTonic };
+}
+
+function TransposePicker({ value, onChange }) {
+  return (
+    <label className="score-transpose" title="按原调与游戏首调的半音差换算指法">
+      移调{value != null && " · " + keyName(value).slice(2)}<ChevronDown aria-hidden="true" />
+      <select aria-label="移调" value={value ?? ""}
+        onChange={event => onChange(event.target.value === "" ? null : Number(event.target.value))}>
+        <option value="">原调</option>
+        {Array.from({ length: 12 }, (_, tonic) => (
+          <option key={tonic} value={tonic}>移调到 {keyName(tonic).slice(2)} 调{tonic === 0 && "（游戏默认）"}</option>
+        ))}
+      </select>
+    </label>
+  );
 }
 
 async function readPreview() {
@@ -71,7 +87,9 @@ async function readPreview() {
 export function ScoreWindow({ nativeWindow }) {
   const [library, setLibrary] = useState(null);
   const channel = useRef(null);
-  const song = library?.songs[library.index];
+  const sourceSong = library?.songs[library.index];
+  const targetTonic = library?.targetTonic;
+  const song = useMemo(() => transposeScore(sourceSong, targetTonic), [sourceSong, targetTonic]);
   const preview = useMemo(() => {
     if (!song) return null;
     const svg = scoreSvg(song);
@@ -93,6 +111,7 @@ export function ScoreWindow({ nativeWindow }) {
       setLibrary(buildLibrary(snapshot));
       channel.current = scoreChannel(snapshot.channelName, {
         library: data => setLibrary(buildLibrary(data)),
+        transpose: value => setLibrary(previous => ({ ...previous, targetTonic: value })),
         select: id => setLibrary(previous => {
           const index = previous.songs.findIndex(item => songId(item) === id);
           return index < 0 ? previous : { ...previous, index };
@@ -119,8 +138,13 @@ export function ScoreWindow({ nativeWindow }) {
   function navigate(step) {
     const { songs, index } = library;
     const next = (index + step + songs.length) % songs.length;
-    setLibrary({ songs, index: next });
+    setLibrary({ ...library, index: next });
     channel.current.select(songs[next]);
+  }
+
+  function transpose(value) {
+    setLibrary({ ...library, targetTonic: value });
+    channel.current.transpose(value);
   }
 
   async function togglePin() {
@@ -163,6 +187,7 @@ export function ScoreWindow({ nativeWindow }) {
         <button type="button" aria-label="下一首" title="下一首" onClick={() => navigate(1)}>
           <ArrowRight aria-hidden="true" />
         </button>
+        <TransposePicker value={targetTonic} onChange={transpose} />
       </div>}
       <div className="score-toolbar" role="group" aria-label="乐谱窗口控制">
         {nativeWindow && (

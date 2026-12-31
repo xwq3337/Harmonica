@@ -1,6 +1,54 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clampTranspose, demoIndicators, effectiveTuning, MOUSE, mouseTuning, scoreTonic } from "../src/tuning.js";
+import { clampTranspose, demoIndicators, effectiveTuning, keyForPitch, MOUSE, mouseTuning, practiceFingering, scoreTonic } from "../src/tuning.js";
+import { SCORES } from "../src/scores.js";
+
+const neutral = { mouse: 0, transpose: 0, halfStep: false };
+const raised = { ...neutral, mouse: MOUSE.raise };
+
+test("高音 1 可用逗号或右键 + Z，中音 Z 和右键 + 逗号均不通过", () => {
+  const highOne = { key: 7, octave: 0, tonic: 5 };
+  assert.equal(keyForPitch(highOne, neutral), 7);
+  assert.equal(keyForPitch(highOne, raised), 0);
+  assert.deepEqual(practiceFingering(highOne, raised), { key: 0, mouse: MOUSE.raise });
+  assert.equal(keyForPitch({ key: 0, octave: 1 }, neutral), 7);
+  assert.equal(keyForPitch({ key: 7, octave: 1 }, raised), 7);
+});
+
+test("同键错八度不通过，面板与鼠标按实际发声音高叠加", () => {
+  const two = { key: 1, octave: 0 };
+  const highTwo = { ...two, octave: 1 };
+  assert.equal(keyForPitch(two, neutral), 1);
+  assert.equal(keyForPitch(two, raised), -1);
+  assert.equal(keyForPitch(highTwo, neutral), -1);
+  assert.equal(keyForPitch(highTwo, raised), 1);
+  assert.equal(keyForPitch(two, { ...neutral, transpose: 12 }), -1);
+  assert.equal(keyForPitch(two, { ...raised, transpose: -12 }), 1);
+  assert.equal(keyForPitch({ ...two, octave: -1 }, { ...neutral, mouse: MOUSE.lower }), 1);
+});
+
+test("临时升降号和半音开关参与判定，等音可通过", () => {
+  const flatTwo = { key: 1, accidental: -1 };
+  const middle = { ...neutral, mouse: MOUSE.half };
+  assert.equal(keyForPitch(flatTwo, neutral), -1);
+  assert.equal(keyForPitch(flatTwo, middle), 0);
+  assert.equal(keyForPitch(flatTwo, { ...neutral, transpose: -1 }), 1);
+  assert.equal(keyForPitch({ key: 0 }, middle), -1);
+  assert.equal(keyForPitch({ key: 0, accidental: 1 }, { ...middle, halfStep: true }), 0);
+  assert.equal(keyForPitch({ key: 1, octave: 1, accidental: 1 }, { ...neutral, mouse: MOUSE.raise | MOUSE.half }), 1);
+});
+
+test("内置曲谱的提示指法能按出目标音高，含需要面板升调的倍高音", () => {
+  for (const song of SCORES) {
+    for (const note of song.notes) {
+      if (note.key === null || note.tied) continue;
+      const { transpose = 0 } = practiceFingering(note, neutral);
+      const { key, mouse } = practiceFingering(note, { ...neutral, transpose });
+      assert.notEqual(key, null, song.title);
+      assert.equal(keyForPitch(note, { ...neutral, transpose, mouse }), key, song.title);
+    }
+  }
+});
 
 test("曲谱页手动按键默认使用选曲调号，跟练时跟随转调，录制曲谱取首音调号", () => {
   const song = { tonic: -5, notes: [{ tonic: -5 }, { tonic: 2 }, { tonic: 0 }] };

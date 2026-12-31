@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { beatLabel, scoreCursor, scoreDisplay } from "../src/scoreDisplay.js";
 import { readSheet, SCORES } from "../src/scores.js";
 
-test("自定义起点只在待机时定位，示范首音到达前不滚向跟练起点", () => {
+test("示范和跟练从同一标记定位，未收到播放位置时不使用标记计算动画", () => {
   const display = scoreDisplay([{ key: 0, beats: 1 }, { key: 1, beats: 1 }]);
   const cursor = (mode, position) => scoreCursor(display, { mode, position }, 1);
   assert.equal(cursor("idle", -1).scrollIndex, 1);
   assert.deepEqual(cursor("demo", -1), { startCell: 1, cellIndex: -1, scrollIndex: -1 });
-  assert.equal(cursor("demo", 0).scrollIndex, 0);
+  assert.deepEqual(cursor("demo", 1), { startCell: 1, cellIndex: 1, scrollIndex: 1 });
   assert.equal(cursor("idle", 2).scrollIndex, 2);
   assert.equal(cursor("idle", -1).scrollIndex, 1);
   assert.equal(cursor("practice", 1).scrollIndex, 1);

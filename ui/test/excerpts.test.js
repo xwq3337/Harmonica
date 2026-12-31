@@ -42,6 +42,7 @@ const expected = {
   同桌的你: [105, 2, "5553457655234444112255553457", 297],
   新闻联播片头曲: [60, -7, "111111051531515763", 32],
   北京欢迎你: [80, 2, "35323233261322216123532", 344],
+  出现又离开: [64, 0, "65056110562205611115622034361235665", 116],
 };
 
 const find = title => SCORES.find(song => song.title === title);
@@ -67,6 +68,18 @@ test("全部简谱均已载入，保留分段顺序、反复和结束句", () =>
   assert.equal(lyrics("落叶归根").split("举头望无尽灰云").length - 1, 2);
   assert.equal(find("月亮代表我的心").assumed, true);
   assert.equal(find("爱错").assumed, true);
+});
+
+test("出现又离开按图片节选保留倚音、跨小节延唱和尾句三十二分音符", () => {
+  const song = find("出现又离开");
+  assert.ok(song.excerpt && song.assumed);
+  assert.equal(song.meter, 2);
+  assert.equal(song.notes.filter(n => n.startsBar).length, 58);
+  assert.equal(song.notes.filter(n => n.grace).length, 4);
+  assert.equal(song.notes.filter(n => n.tied).length, 21);
+  assert.deepEqual(song.notes.filter(n => n.lyric === "hu").map(n => n.beats), [2, 0.75]);
+  assert.deepEqual(song.notes.slice(-8).map(n => n.beats), [0.75, 0.125, 0.125, 1, 0.5, 0.25, 0.25, 1]);
+  assert.match(lyrics(song.title), /^派当天空.*每一个未来都有人在hu每一个未来都有人在.*再想回来哦嗯$/);
 });
 
 test("新闻联播片头曲按首小节速度演奏，开头重复音分开起奏", () => {

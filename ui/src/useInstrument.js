@@ -1,10 +1,11 @@
 import { beginTake, replay, transcribe } from "./recording.js";
 import { playScore, scoreEvents } from "./demo.js";
 import { createKeys } from "./keys.js";
-import { MOUSE, clampTranspose, effectiveTuning, mouseTuning, scoreTonic } from "./tuning.js";
+import { MOUSE, clampTranspose, effectiveTuning, keyForPitch, mouseTuning, practiceFingering, scoreTonic } from "./tuning.js";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { KEY_CODES, KEY_LABELS, SCORES } from "./scores.js";
 import { scoreChannel, songId } from "./scoreChannel.js";
+import { isOriginalKey, transposeScore } from "./transpose.js";
 
 const invoke = window.__TAURI__?.core.invoke;
 const LIBRARY = "harmonica.takes.v1";
@@ -23,19 +24,27 @@ const INITIAL_ACTIVITY = {
   timing: null,
   rejectedKey: null,
   mistakes: null,
-  message: "点击音符设置跟练起点",
+  message: "点击音符设置起点",
   tone: "idle",
 };
 
-function practiceKey(note) {
-  const register = note.octave === 2 ? "高两个八度 " : note.octave === 1 ? "高八度 " : note.octave < 0 ? "低八度 " : "";
-  return register + (note.key === 7 ? "逗号键" : KEY_LABELS[note.key]);
+function practiceHint({ key, mouse, transpose, outOfRange }, tuning) {
+  if (outOfRange) return "超出音域，请在乐谱窗口切回原调";
+  if (key === null) return (tuning.halfStep ? "关闭半音，" : "") + "面板移调至 " + (transpose > 0 ? "+" : "") + transpose;
+  if (key === 7 && !mouse) return "请按逗号键或右键 + Z";
+  const buttons = [];
+  if (mouse & MOUSE.lower) buttons.push("左键");
+  if (mouse & MOUSE.raise) buttons.push("右键");
+  if (mouse & MOUSE.half) buttons.push("中键");
+  buttons.push(key === 7 ? "逗号键" : KEY_LABELS[key]);
+  return (tuning.mouse & ~mouse ? "松开鼠标，再按 " : "请按 ") + buttons.join(" + ");
 }
 
 export function useInstrument(free) {
   const [tonic, setTonic] = useState(0);
   const [songIndex, setSongIndex] = useState(0);
-  const [practiceStart, setPracticeStart] = useState(null);
+  const [targetTonic, setTargetTonic] = useState(null);
+  const [startPosition, setStartPosition] = useState(null);
   const [channelName] = useState(() => "harmonica-" + crypto.randomUUID());
   const channel = useRef(null);
   const [activity, setActivity] = useState(INITIAL_ACTIVITY);
@@ -58,15 +67,24 @@ export function useInstrument(free) {
   const songs = useMemo(() => [
     ...SCORES, ...takes.map(transcribe),
   ], [takes]);
-  const song = songs[songIndex] ?? SCORES[0];
+  const sourceSong = songs[songIndex] ?? SCORES[0];
+  const song = useMemo(() => transposeScore(sourceSong, targetTonic), [sourceSong, targetTonic]);
 
   const receiveSelection = useEffectEvent(id => {
     const index = songs.findIndex(item => songId(item) === id);
     if (index >= 0) changeSong(index, true);
   });
-  const publishLibrary = useEffectEvent(() => channel.current.publish(songIndex, takes));
+  const receiveTonic = useEffectEvent(value => {
+    if (value === targetTonic) return;
+    const keepOriginal = song === sourceSong && isOriginalKey(sourceSong, value);
+    if (session.current.mode === "demo" && !keepOriginal) stop();
+    setTargetTonic(value);
+  });
+  const publishLibrary = useEffectEvent(() => channel.current.publish(songIndex, takes, targetTonic));
   useEffect(() => {
-    channel.current = scoreChannel(channelName, { select: receiveSelection, request: publishLibrary });
+    channel.current = scoreChannel(channelName, {
+      select: receiveSelection, transpose: receiveTonic, request: publishLibrary,
+    });
     return () => channel.current.close();
   }, [channelName]);
   useEffect(() => { publishLibrary(); }, [takes]);
@@ -103,7 +121,7 @@ export function useInstrument(free) {
     take.id = crypto.randomUUID();
     take.title = "录制 · " + new Date().toLocaleTimeString("zh-CN", { hour12: false });
     storeTakes([take, ...takes]);
-    setPracticeStart(null);
+    setStartPosition(null);
     setSongIndex(SCORES.length);
     setTakeNotice("已保存录制 · " + take.count + " 音");
     resetActivity();
@@ -113,7 +131,7 @@ export function useInstrument(free) {
     const index = songs.findIndex(item => item.id === take.id);
     if (index === songIndex) {
       setSongIndex(0);
-      setPracticeStart(null);
+      setStartPosition(null);
     } else if (index >= 0 && index < songIndex) setSongIndex(songIndex - 1);
     setTakeNotice("");
     storeTakes(takes.filter(item => item.id !== take.id));
@@ -197,7 +215,7 @@ export function useInstrument(free) {
       resetActivity();
       if (songs[index].id && !(remote && free)) updateTuning({ transpose: 0, halfStep: false, mouse: 0 });
     }
-    setPracticeStart(null);
+    setStartPosition(null);
     setSongIndex(index);
   }
 
@@ -226,9 +244,12 @@ export function useInstrument(free) {
   }
 
   function startDemo() {
-    resetActivity({ mode: "demo", message: "正在示范播放", tone: "active" });
+    const from = startPosition ?? 0;
+    resetActivity({ mode: "demo", position: from, message: "正在示范播放", tone: "active" });
 
-    startPlayback(scoreEvents(song), () => playScore(song, {
+    // Audio stays in the original register. The keyboard follows the new fingering.
+    startPlayback(scoreEvents(sourceSong, from), () => playScore(song, {
+      from,
       press: keys.down,
       release: keys.up,
       highlight: (position, timing) => updateActivity({ position, timing }),
@@ -238,14 +259,14 @@ export function useInstrument(free) {
     }));
   }
 
-  function choosePracticeStart(position) {
+  function chooseStartPosition(position) {
     resetActivity();
-    setPracticeStart(previous => previous === position ? null : position);
+    setStartPosition(previous => previous === position ? null : position);
   }
 
   function startPractice() {
     resetActivity({ mode: "practice", mistakes: 0 });
-    nextTarget(practiceStart ?? 0);
+    nextTarget(startPosition ?? 0);
   }
 
   function nextTarget(from, correct = false) {
@@ -255,11 +276,10 @@ export function useInstrument(free) {
         position: song.notes.length, mode: "idle", rejectedKey: null, message: "跟练完成", tone: "success",
       });
     } else {
-      const key = practiceKey(song.notes[position]);
       updateActivity({
         position,
         rejectedKey: null,
-        message: (correct ? "正确 · " : "") + "请按 " + key,
+        message: correct ? "正确 · " : "",
         tone: correct ? "success" : "active",
       });
     }
@@ -267,14 +287,14 @@ export function useInstrument(free) {
 
   function judge(key, target) {
     clearTimeout(feedbackTimer.current);
-    if (key === target) {
+    if (key === keyForPitch(target, settings.current)) {
       nextTarget(session.current.position + 1, true);
       return;
     }
     updateActivity({
       mistakes: session.current.mistakes + 1,
       rejectedKey: key,
-      message: "按错了，请按 " + practiceKey(song.notes[session.current.position]),
+      message: "音高不符，",
       tone: "error",
     });
     feedbackTimer.current = setTimeout(() => updateActivity({ rejectedKey: null }), 360);
@@ -283,14 +303,13 @@ export function useInstrument(free) {
   function press(key, source) {
     if (session.current.mode === "replay" || !keys.down(key, source)) return;
     const target = session.current.mode === "practice" ? song.notes[session.current.position] : null;
-    const event = target?.key === key ? target : null;
     command("start_note", {
       key,
-      accidental: event?.accidental ?? 0,
-      octave: event?.octave ?? 0,
+      accidental: 0,
+      octave: 0,
       tonic: free ? tonic : scoreTonic(song, session.current.position),
     });
-    if (target) judge(key, target.key);
+    if (target) judge(key, target);
   }
 
   function release(source) {
@@ -368,8 +387,10 @@ export function useInstrument(free) {
     };
   }, []);
 
+  const fingering = activity.mode === "practice" ? practiceFingering(song.notes[activity.position], tuning) : null;
   return {
-    activity,
+    activity: fingering ? { ...activity, message: activity.message + practiceHint(fingering, tuning) } : activity,
+    targetKey: fingering?.key,
     tonic,
     setTonic,
     audio,
@@ -383,9 +404,10 @@ export function useInstrument(free) {
     storageError,
     song,
     songIndex,
+    targetTonic,
     channelName,
-    practiceStart,
-    choosePracticeStart,
+    startPosition,
+    chooseStartPosition,
     tuning,
     effectiveTuning: effectiveTuning(tuning),
     press,

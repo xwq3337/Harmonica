@@ -28,8 +28,8 @@ export function scoreDisplay(notes) {
   return { cells, positions };
 }
 
-export function scoreCursor({ cells, positions }, { mode, position }, practiceStart) {
-  const startCell = positions[practiceStart]?.index;
+export function scoreCursor({ cells, positions }, { mode, position }, startPosition) {
+  const startCell = positions[startPosition]?.index;
   const cellIndex = positions[position]?.index ?? (position < 0 ? -1 : cells.length);
   // The demo has no timed note until its first highlight arrives.
   const scrollIndex = mode === "idle" && position < 0 ? startCell ?? cellIndex : cellIndex;

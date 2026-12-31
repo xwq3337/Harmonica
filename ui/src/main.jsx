@@ -46,7 +46,8 @@ function Titlebar({ section, setSection, reportWindowError }) {
 const ScoreNote = React.memo(function ScoreNote({ lyricActive, event, separated, current, passed, start, tabbable }) {
   const { key, beats, accidental } = event;
   const octave = displayedOctave(event);
-  const register = octave === 2 ? "高两个八度" : octave > 0 ? "高音" : octave < 0 ? "低音" : "";
+  const register = Math.abs(octave) > 1 ? (octave > 0 ? "高" : "低") + Math.abs(octave) + "个八度"
+    : octave > 0 ? "高音" : octave < 0 ? "低音" : "";
   const alteration = accidental > 0 ? "升" : accidental < 0 ? "降" : "";
   const symbol = accidental > 0 ? "♯" : accidental < 0 ? "♭" : undefined;
   const pitch = register + alteration + NUMERALS[key];
@@ -63,7 +64,7 @@ const ScoreNote = React.memo(function ScoreNote({ lyricActive, event, separated,
         </svg>
       )}
       <span className="score-pitch" aria-hidden="true"
-        data-double={octave === 2} data-accidental={symbol} data-octave={octave > 0 ? "high" : octave < 0 ? "low" : undefined}>
+        data-register={octave} data-accidental={symbol} data-octave={octave > 0 ? "high" : octave < 0 ? "low" : undefined}>
         {event.spoken ? "×" : key === null ? "0" : NUMERALS[key]}
       </span>
       <span className="sr-only">{event.spoken ? "念白" : key === null ? "休止" : pitch}，{beats === 1/3 ? "三分之一" : beats} 拍</span>
@@ -74,8 +75,8 @@ const ScoreNote = React.memo(function ScoreNote({ lyricActive, event, separated,
       {key !== null && !event.tied && (
         <button type="button" className="practice-marker" data-position={event.position}
           tabIndex={tabbable ? 0 : -1} aria-pressed={start}
-          aria-label={pitch + (event.lyric || "") + "，跟练起点"}
-          title={start ? "取消起点，从头跟练" : "设为跟练起点"} />
+          aria-label={pitch + (event.lyric || "") + "，起点"}
+          title={start ? "取消起点" : "设为起点"} />
       )}
     </li>
   );
@@ -190,13 +191,13 @@ function ReferenceLyrics({ song }) {
 }
 
 function ScorePanel({ player, startDemo, startPractice, windowError }) {
-  const { activity, song, songIndex, selectSong, stop, practiceStart, choosePracticeStart } = player;
+  const { activity, song, songIndex, selectSong, stop, startPosition, chooseStartPosition } = player;
   const { mode, position, mistakes, message, tone } = activity;
   const strip = useRef(null);
 
   const display = useMemo(() => scoreDisplay(song.notes), [song.notes]);
   const { cells, positions } = display;
-  const { startCell, cellIndex, scrollIndex } = scoreCursor(display, activity, practiceStart);
+  const { startCell, cellIndex, scrollIndex } = scoreCursor(display, activity, startPosition);
   const tabCell = startCell ?? cells.findIndex(n => n.key !== null && !n.tied);
   const currentNote = song.notes[position];
   const notation = currentNote && currentNote.tonic !== song.tonic ? keyName(currentNote.tonic) : song.notation;
@@ -282,13 +283,14 @@ function ScorePanel({ player, startDemo, startPractice, windowError }) {
           </span>
           <Picker id="song" label="选择曲目" items={player.songs} selected={songIndex} onSelect={selectSong} />
           {song.referenceLyrics && <ReferenceLyrics song={song} />}
-          <OpenScore key={songIndex} title={song.title} index={songIndex} takes={player.takes} channelName={player.channelName} />
+          <OpenScore key={songIndex} title={song.title} index={songIndex} takes={player.takes}
+            channelName={player.channelName} targetTonic={player.targetTonic} />
         </div>
       </div>
       <div className="score-strip" role="region" aria-label="简谱" tabIndex={0} ref={strip}>
         <ol className="score-notes" onKeyDown={moveMarkerFocus} onClick={event => {
           const button = event.target.closest("li")?.querySelector(".practice-marker");
-          if (button) choosePracticeStart(Number(button.dataset.position));
+          if (button) chooseStartPosition(Number(button.dataset.position));
         }}>
           {cells.map((event, index) => (
             <ScoreNote key={index} event={event}
@@ -315,10 +317,10 @@ function ScorePanel({ player, startDemo, startPractice, windowError }) {
         </div>
         <div className="practice-status" role="status">
           <span className="status-message" data-tone={windowError ? "error" : tone}>
-            {windowError ?? (startCell != null && mode === "idle" && position < 0 ? "已设置跟练起点" : message)}
+            {windowError ?? (startCell != null && mode === "idle" && position < 0 ? "已设置起点" : message)}
           </span>
           {startCell != null && mode === "idle" && (
-            <button type="button" className="reset-start" onClick={() => choosePracticeStart(null)}>恢复从头</button>
+            <button type="button" className="reset-start" onClick={() => chooseStartPosition(null)}>恢复从头</button>
           )}
           {mistakes !== null && <span className="mistakes">失误 {mistakes} 次</span>}
         </div>
@@ -367,7 +369,6 @@ const tonics = ["C", "C♯ / D♭", "D", "D♯ / E♭", "E", "F", "F♯ / G♭",
 
 function InstrumentPanel({ player, free }) {
   const { activity, audio, heldKeys, song, tuning, effectiveTuning, shift, toggleHalf, press, release } = player;
-  const target = activity.mode === "practice" ? song.notes[activity.position]?.key : null;
   const indicators = tuning.mouse | (activity.mode === "demo" ? demoIndicators(song.notes[activity.position]) : 0);
   const shownTranspose = effectiveTuning.transpose + Number(effectiveTuning.halfStep);
   return (
@@ -383,7 +384,7 @@ function InstrumentPanel({ player, free }) {
         {KEY_LABELS.map((label, index) => (
           <Reed key={label} index={index} label={label} press={press} release={release}
             sounding={heldKeys.includes(index)}
-            target={target === index} rejected={activity.rejectedKey === index} />
+            target={player.targetKey === index} rejected={activity.rejectedKey === index} />
         ))}
       </div>
       <div className="instrument-footer">
