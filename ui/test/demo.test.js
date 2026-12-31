@@ -123,7 +123,7 @@ test("内置曲目逐字对齐，续音沿用前一个字，休止处留空", ()
       const hasLyric = (note.key !== null || note.spoken) && !note.lyricless;
       if (hasLyric && !note.extend) cursor++;
       assert.equal(note.lyricIndex, hasLyric ? cursor : null);
-      if (hasLyric) assert.match(note.lyric, /^(?:\p{Script=Han}|YE|WO|HO|oh|Oh|Su|san|Yeah|Sam|hu)$/u);
+      if (hasLyric) assert.match(note.lyric, /^(?:\p{Script=Han}|YE|WO|HO|oh|Oh|Su|san|Yeah|Sam|hu|hi|bye|o|k|la|tte|ca|fe|Me|lo|dy)$/u);
       else assert.equal(note.lyric, "");
     }
   }

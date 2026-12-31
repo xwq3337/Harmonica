@@ -200,7 +200,7 @@ function ScorePanel({ player, startDemo, startPractice, windowError }) {
   const { startCell, cellIndex, scrollIndex } = scoreCursor(display, activity, startPosition);
   const tabCell = startCell ?? cells.findIndex(n => n.key !== null && !n.tied);
   const currentNote = song.notes[position];
-  const notation = currentNote && currentNote.tonic !== song.tonic ? keyName(currentNote.tonic) : song.notation;
+  const notation = currentNote && currentNote.tonic !== song.tonic ? keyName(currentNote.tonic, song) : song.notation;
   const activeLyric = cells[cellIndex]?.lyricIndex;
   const [stripWidth, setStripWidth] = useState(0);
   useLayoutEffect(() => {

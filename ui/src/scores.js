@@ -35,12 +35,20 @@ import deskmate from "./sheets/deskmate.js";
 import news from "./sheets/news.js";
 import beijing from "./sheets/beijing.js";
 import appearAndLeave from "./sheets/appearAndLeave.js";
+import millennium from "./sheets/millennium.js";
+import fortune from "./sheets/fortune.js";
+import becauseOfYou from "./sheets/becauseOfYou.js";
+import whatIMiss from "./sheets/whatIMiss.js";
+import mindReading from "./sheets/mindReading.js";
+import bigFish from "./sheets/bigFish.js";
+import melody from "./sheets/melody.js";
 
 export const KEY_CODES = ["KeyZ", "KeyX", "KeyC", "KeyV", "KeyB", "KeyN", "KeyM", "Comma"];
 export const KEY_LABELS = ["Z", "X", "C", "V", "B", "N", "M", ","];
 export const NUMERALS = ["1", "2", "3", "4", "5", "6", "7", "1"];
 
-export function keyName(tonic) {
+export function keyName(tonic, song) {
+  if (song?.keySpellings?.[tonic]) return "1=" + song.keySpellings[tonic];
   return "1=" + ["C", "♭D", "D", "♭E", "E", "F", "♯F", "G", "♭A", "A", "♭B", "B"][(tonic + 120) % 12];
 }
 
@@ -134,7 +142,7 @@ function group(text, lyricless, tonic) {
   });
 }
 
-export function readSheet({ title, bpm, tonic, key, meter = 4, denominator = 4, music, assumed = false, excerpt = false, referenceLyrics }) {
+export function readSheet({ title, bpm, tonic, key, keySpellings, meter = 4, denominator = 4, music, assumed = false, excerpt = false, referenceLyrics }) {
   let shift = tonic;
   let numerator = meter;
   let unit = denominator;
@@ -183,7 +191,7 @@ export function readSheet({ title, bpm, tonic, key, meter = 4, denominator = 4, 
       previous.accidental === note.accidental && previous.tonic === note.tonic;
     previous = note;
   }
-  return { ...song, tonic, meter, denominator, assumed, excerpt, referenceLyrics, notation: "1=" + key };
+  return { ...song, tonic, keySpellings, meter, denominator, assumed, excerpt, referenceLyrics, notation: "1=" + key };
 }
 
 export const SCORES = [
@@ -191,5 +199,6 @@ export const SCORES = [
   march, moon, wrong, world, night, leaves, lalaland,
   lifetime, springFestival, regret, lawrence, love, tears, farewell,
   susan, choice, unknown, sunMoon, marryMe, rain, porcelain, liuyang, redBean,
-  liangLiang, deskmate, news, beijing, appearAndLeave,
+  liangLiang, deskmate, news, beijing, appearAndLeave, millennium, fortune, becauseOfYou, whatIMiss,
+  mindReading, bigFish, melody,
 ].map(readSheet);

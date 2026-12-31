@@ -24,7 +24,7 @@ function measures(song) {
     while (song.notes[i]?.grace) grace.push(song.notes[i++]);
     const note = song.notes[i];
     const changes = [];
-    if (previous && previous.tonic !== note.tonic && note.tonic != null) changes.push(keyName(note.tonic));
+    if (previous && previous.tonic !== note.tonic && note.tonic != null) changes.push(keyName(note.tonic, song));
     if (previous && (previous.meter !== note.meter || previous.denominator !== note.denominator)) {
       changes.push(meterLabel(note));
     }

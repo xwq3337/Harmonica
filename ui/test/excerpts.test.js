@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { SCORES, displayedOctave, NUMERALS, readSheet } from "../src/scores.js";
 import { playScore } from "../src/demo.js";
 import { createKeys } from "../src/keys.js";
+import { scoreSvg } from "../src/scoreSvg.js";
+import { alternate } from "../src/sheets/melody.js";
 
 // Tempo, first tonic (relative to C4), opening digits including rests, total beats.
 const expected = {
@@ -42,7 +44,14 @@ const expected = {
   同桌的你: [105, 2, "5553457655234444112255553457", 297],
   新闻联播片头曲: [60, -7, "111111051531515763", 32],
   北京欢迎你: [80, 2, "35323233261322216123532", 344],
-  出现又离开: [64, 0, "65056110562205611115622034361235665", 116],
+  出现又离开: [64, -3, "013235713432310056110562205611", 245],
+  千年等一回: [90, -5, "561266323215656126", 115.5],
+  恭喜发财: [132, -3, "235323216235323261", 272],
+  因为你: [96, -5, "0000000000000000032301", 336],
+  我怀念的: [70, 4, "023655023365023622", 326],
+  读心术: [85, 4, "355670351100123556", 372],
+  大鱼: [70, 1, "323632373231753236", 338],
+  Melody: [70, 4, "033333355434002222", 136],
 };
 
 const find = title => SCORES.find(song => song.title === title);
@@ -70,16 +79,27 @@ test("全部简谱均已载入，保留分段顺序、反复和结束句", () =>
   assert.equal(find("爱错").assumed, true);
 });
 
-test("出现又离开按图片节选保留倚音、跨小节延唱和尾句三十二分音符", () => {
+test("出现又离开两页衔接，保留倚音、跨小节延唱和尾句三十二分音符", () => {
   const song = find("出现又离开");
-  assert.ok(song.excerpt && song.assumed);
+  assert.ok(!song.excerpt && song.assumed);
   assert.equal(song.meter, 2);
-  assert.equal(song.notes.filter(n => n.startsBar).length, 58);
-  assert.equal(song.notes.filter(n => n.grace).length, 4);
-  assert.equal(song.notes.filter(n => n.tied).length, 21);
+  assert.equal(song.notation, "1=A");
+  const bars = [];
+  for (const n of song.notes) {
+    if (n.startsBar) bars.push([]);
+    bars.at(-1).push(n);
+  }
+  assert.deepEqual(bars[0].map(n => n.beats), [0.5, 0.5]);
+  assert.equal(bars[64].at(-1).lyric, "一");
+  assert.equal(bars[65][0].lyric, "派");
+  assert.equal(bars[65][0].grace, true);
+  assert.deepEqual(song.notes.filter(n => n.lyric === "明" && !n.extend).map(n => n.key), [4, 0]);
+  assert.equal(song.notes.filter(n => n.startsBar).length, 123);
+  assert.equal(song.notes.filter(n => n.grace).length, 10);
+  assert.equal(song.notes.filter(n => n.tied).length, 48);
   assert.deepEqual(song.notes.filter(n => n.lyric === "hu").map(n => n.beats), [2, 0.75]);
   assert.deepEqual(song.notes.slice(-8).map(n => n.beats), [0.75, 0.125, 0.125, 1, 0.5, 0.25, 0.25, 1]);
-  assert.match(lyrics(song.title), /^派当天空.*每一个未来都有人在hu每一个未来都有人在.*再想回来哦嗯$/);
+  assert.match(lyrics(song.title), /^我跟你.*我不明白我和你.*胡言一派当天空.*我不明白我们紧紧相拥.*每一个未来都有人在hu每一个未来都有人在.*再想回来哦嗯$/);
 });
 
 test("新闻联播片头曲按首小节速度演奏，开头重复音分开起奏", () => {
@@ -468,3 +488,99 @@ for (const [title, [bpm, tonic, opening, total]] of Object.entries(expected)) {
     assert.ok(Math.abs(elapsed - expectedMs) < 1e-6);
   });
 }
+
+test("千年等一回保留原谱两处不规则小节及跨小节延音", () => {
+  const song = find("千年等一回");
+  assert.equal(song.notation, "1=G");
+  const bars = [];
+  for (const note of song.notes) {
+    if (note.startsBar) bars.push(0);
+    bars[bars.length - 1] += note.beats;
+  }
+  assert.equal(bars.length, 29);
+  assert.deepEqual(bars.flatMap((beats, i) => beats === 4 ? [] : [[i + 1, beats]]), [[17, 4.5], [20, 3]]);
+  assert.ok(song.notes.some(n => n.startsBar && n.tied && n.lyric === "泪"));
+});
+
+test("恭喜发财按三段歌词展开不同结尾，口白不分配音高", () => {
+  const song = find("恭喜发财");
+  assert.equal(song.notation, "1=A");
+  assert.match(lyrics(song.title), /脑袋我祝尊敬.*豪宅大摇.*豪迈恭喜发财我祝大家.*人才大摇.*豪迈我恭喜你发财.*礼多人不怪$/);
+  const spoken = song.notes.filter(n => n.spoken);
+  assert.equal(spoken.map(n => n.lyric).join(""), "恭喜发财");
+  assert.ok(spoken.every(n => n.key === null && n.beats === 1));
+  assert.ok(song.notes.at(-1).tied);
+});
+
+test("因为你按反复展开两段歌词，保留前奏、间奏与尾声", () => {
+  const song = find("因为你");
+  assert.equal(song.assumed, true);
+  assert.equal(song.notation, "1=G");
+  const bars = [];
+  for (const note of song.notes) {
+    if (note.startsBar) bars.push([]);
+    bars.at(-1).push(note);
+  }
+  assert.equal(bars.length, 84);
+  assert.deepEqual(bars.flatMap((bar, i) => bar.every(n => n.key === null) ? [i + 1] : []),
+    [1, 2, 3, 4, 53, 54, 55, 56, 84]);
+  const words = lyrics(song.title);
+  assert.match(words, /友人对我hi.*又说bye.*是不是你错.*好事会变坏.*写一首歌填一首诗/);
+  assert.equal(words.match(/也许是天气/g).length, 3);
+  assert.ok(words.endsWith("因为我和你".repeat(4)));
+  assert.ok(bars[64][0].tied && bars[64][0].lyric === "命");
+});
+
+test("我怀念的保留两拍弱起、两个反复结尾和第 51 小节转调", () => {
+  const song = find("我怀念的");
+  const bars = [];
+  for (const note of song.notes) {
+    if (note.startsBar) bars.push([]);
+    bars.at(-1).push(note);
+  }
+  assert.equal(bars.length, 82);
+  assert.equal(bars[0].reduce((sum, n) => sum + n.beats, 0), 2);
+  const verse = start => bars.slice(start, start + 14).flat()
+    .map(n => [n.key, n.octave, n.accidental, n.beats, n.lyric, n.tied]);
+  assert.deepEqual(verse(13), verse(33));
+  assert.match(lyrics(song.title), /胸口谁记得谁忘了想问.*胸口谁忘了我怀念.*没有哭没有说$/);
+  // 原谱第 51 小节之前多演奏了第 13–26 小节。
+  assert.ok(bars.slice(0, 65).flat().every(n => n.tonic === 4));
+  assert.ok(bars.slice(65).flat().every(n => n.tonic === 5));
+  assert.equal(bars[70][0].lyric, "动");
+  assert.ok(bars[71].some(n => n.tied && n.accidental === 1));
+});
+
+test("读心术全曲 6/8，第 100 小节转降 G 调", () => {
+  const { notes } = find("读心术");
+  assert.ok(notes.every(n => n.meter === 6 && n.denominator === 8));
+  const starts = notes.filter(n => n.startsBar);
+  assert.equal(starts.length, 124);
+  assert.equal(starts[98].tonic, 4);
+  assert.equal(starts[99].tonic, 6);
+  assert.match(scoreSvg(find("读心术")), /1=♭G/);
+  assert.equal(starts.at(-1).tonic, 6);
+  assert.match(lyrics("读心术"), /以为就会ok.*稀释我的latte.*街角cafe/);
+  assert.equal(lyrics("读心术").match(/有多远/g).length, 3);
+});
+
+test("大鱼两遍副歌分词，间奏末尾短暂换拍后进入高音段", () => {
+  const { notes } = find("大鱼");
+  assert.match(lyrics("大鱼"), /怕你飞远去.*海底海浪.*看你飞远去.*最初的相遇啊/);
+  const starts = notes.filter(n => n.startsBar);
+  assert.equal(starts.length, 85);
+  assert.deepEqual(starts.slice(66, 69).map(n => n.meter), [4, 2, 4]);
+  assert.ok(starts[67].tied);
+  assert.equal(displayedOctave(notes.at(-1)), 2);
+});
+
+test("Melody 节选按两个结尾展开，第三行变体单独解析", () => {
+  const song = find("Melody");
+  assert.ok(song.excerpt && song.assumed);
+  assert.match(lyrics("Melody"), /终于明白.*珍惜当时无法.*如此熟悉.*珍惜$/);
+  assert.equal(song.notes.filter(n => n.startsBar && n.meter === 2).length, 2);
+  assert.ok(song.notes.some(n => n.beats === 0.125 && !n.grace));
+  const variant = readSheet(alternate);
+  assert.equal(variant.notes.filter(n => n.startsBar).length, 7);
+  assert.equal(variant.notes.filter(n => !n.extend).map(n => n.lyric).join("").slice(0, 9), "Melody你是我");
+});
